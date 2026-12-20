@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Globe, Shield } from 'lucide-react';
+import { ArrowRight, Globe } from 'lucide-react';
+import type { AppCopy } from '../i18n';
 import {
   SPLASH_TIMELINE,
   buildBottomLeftHand,
@@ -11,6 +12,7 @@ import {
 import { CoinLoader } from './CoinLoader';
 
 interface SplashScreenProps {
+  copy: AppCopy;
   onEnter: () => void;
   onOpenLanguagePicker: () => void;
   onSkip: () => void;
@@ -78,6 +80,7 @@ function HandMeshGroup({
 }
 
 export function SplashScreen({
+  copy,
   onEnter,
   onOpenLanguagePicker,
   onSkip,
@@ -149,9 +152,9 @@ export function SplashScreen({
           type="button"
           className="splash-skip-btn"
           onClick={onSkip}
-          aria-label="Skip intro animation"
+          aria-label={copy.splash.skip}
         >
-          Skip
+          {copy.splash.skip}
         </button>
       )}
 
@@ -302,28 +305,21 @@ export function SplashScreen({
       {/* Phase 4: Logo + Offline Entry Card rising softly over the 0.16 watermark hands */}
       <div className={`splash-reveal ${showRevealCard ? 'visible' : ''}`}>
         <div className="splash-brand-lockup">
-          <span className="splash-brand-mark" aria-hidden="true">
-            <Shield size={20} strokeWidth={1.6} />
-          </span>
-          <h1 className="splash-brand-wordmark">my_benefits</h1>
-          <p className="splash-brand-tagline">
-            Private offline DBT &amp; government scheme guide
-          </p>
+          <CoinLoader size="md" label={copy.brand} />
+          <h1 className="splash-brand-wordmark">{copy.brand}</h1>
+          <p className="splash-brand-tagline">{copy.tagline}</p>
         </div>
 
-        <section className="splash-entry-card" aria-label="Enter my_benefits">
+        <section className="splash-entry-card" aria-label={copy.brand}>
           <div className="splash-entry-kicker">
-            <span>Offline</span>
+            <span>{copy.splash.kicker1}</span>
             <span aria-hidden="true">·</span>
-            <span>10 languages</span>
+            <span>{copy.splash.kicker2}</span>
             <span aria-hidden="true">·</span>
-            <span>Zero servers</span>
+            <span>{copy.splash.kicker3}</span>
           </div>
 
-          <p className="splash-entry-copy">
-            Check Indian DBT scheme eligibility, diagnose missing payments, and inspect suspicious
-            SMS offers privately on your device. Never enter Aadhaar, PAN, bank account, OTP, or PIN.
-          </p>
+          <p className="splash-entry-copy">{copy.splash.body}</p>
 
           <div className="splash-entry-actions">
             <button
@@ -334,12 +330,12 @@ export function SplashScreen({
             >
               {unlocking && unlockTarget === 'app' ? (
                 <>
-                  <CoinLoader size="xs" label="Opening vault" />
-                  <span>Opening vault...</span>
+                  <CoinLoader size="xs" label={copy.splash.opening} />
+                  <span>{copy.splash.opening}</span>
                 </>
               ) : (
                 <>
-                  <span>Continue to Vault</span>
+                  <span>{copy.splash.enterBtn}</span>
                   <ArrowRight size={15} aria-hidden="true" />
                 </>
               )}
@@ -353,22 +349,22 @@ export function SplashScreen({
             >
               {unlocking && unlockTarget === 'lang' ? (
                 <>
-                  <CoinLoader size="xs" label="Loading languages" />
-                  <span>Loading languages...</span>
+                  <CoinLoader size="xs" label={copy.splash.loadingLangs} />
+                  <span>{copy.splash.loadingLangs}</span>
                 </>
               ) : (
                 <>
                   <Globe size={15} aria-hidden="true" />
-                  <span>Choose language</span>
+                  <span>{copy.splash.chooseLang}</span>
                 </>
               )}
             </button>
           </div>
 
           <div className="splash-entry-foot">
-            <span>IndexedDB local vault</span>
+            <span>{copy.splash.foot1}</span>
             <span aria-hidden="true">·</span>
-            <span>Service worker ready</span>
+            <span>{copy.splash.foot2}</span>
           </div>
         </section>
       </div>

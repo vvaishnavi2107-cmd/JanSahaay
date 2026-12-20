@@ -6,7 +6,6 @@ import {
   MessageSquare,
   Moon,
   ShieldAlert,
-  ShieldCheck,
   Sun,
   User,
   Wallet,
@@ -23,10 +22,11 @@ import {
   type UserProfile,
 } from './db';
 import { getLangMeta, type LangCode } from './data/langMeta';
-import { MY_BENEFITS_COPY } from './data/myBenefitsI18n';
+import { UI_COPY, getCopy } from './i18n';
 import { shouldSkipSplashByUrl } from './engine/splashConfig';
 import { LANG_STORAGE_KEY, THEME_STORAGE_KEY } from './engine/vaultAuth';
 import { ChatbotTab } from './components/ChatbotTab';
+import { CoinLoader } from './components/CoinLoader';
 import { LanguageGate } from './components/LanguageGate';
 import { LocalVaultLock } from './components/LocalVaultLock';
 import { PaymentTab } from './components/PaymentTab';
@@ -50,7 +50,7 @@ function getInitialTheme(): 'dark' | 'light' {
 function getInitialLang(): LangCode {
   try {
     const saved = window.localStorage.getItem(LANG_STORAGE_KEY) as LangCode | null;
-    if (saved && saved in MY_BENEFITS_COPY) return saved;
+    if (saved && saved in UI_COPY) return saved;
   } catch {
     // Ignore storage restriction
   }
@@ -72,7 +72,7 @@ export function App() {
   const [paymentHistory, setPaymentHistory] = useState<PaymentCheckRecord[]>([]);
   const [scamHistory, setScamHistory] = useState<ScamScanRecord[]>([]);
 
-  const copy = MY_BENEFITS_COPY[lang];
+  const copy = getCopy(lang);
   const langMeta = getLangMeta(lang);
 
   useEffect(() => {
@@ -152,6 +152,7 @@ export function App() {
   if (showSplash && !langGateOpen) {
     return (
       <SplashScreen
+        copy={copy}
         onEnter={() => setShowSplash(false)}
         onSkip={() => setShowSplash(false)}
         onOpenLanguagePicker={() => {
@@ -192,8 +193,8 @@ export function App() {
                 className="mb-brand"
                 onClick={() => setActiveTab('profile')}
               >
-                <span className="mb-brand-mark" aria-hidden="true">
-                  <ShieldCheck size={16} />
+                <span className="mb-brand-coin" aria-hidden="true">
+                  <CoinLoader size="sm" label={copy.brand} />
                 </span>
                 <span className="mb-brand-name">{copy.brand}</span>
               </button>

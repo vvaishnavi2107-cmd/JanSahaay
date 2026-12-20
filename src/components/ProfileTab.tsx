@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy, ShieldAlert, Volume2, Square } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, ShieldAlert } from 'lucide-react';
 import type {
   BenefitCategory,
   IncomeBand,
@@ -7,14 +7,15 @@ import type {
   UserProfile,
 } from '../db';
 import type { LangCode } from '../data/langMeta';
-import { INDIAN_STATES_UTS, type MyBenefitsCopy } from '../data/myBenefitsI18n';
+import { INDIAN_STATES_UTS } from '../data/myBenefitsI18n';
+import type { AppCopy } from '../i18n';
 import { calculateAgeFromDob, formatSafeProfileReport } from '../engine/schemeMatcher';
-import { speakText, stopSpeaking } from '../engine/speechHelper';
 import { CoinLoader } from './CoinLoader';
 import { GlassCard } from './GlassCard';
+import { SpeakButton } from './SpeakButton';
 
 interface ProfileTabProps {
-  copy: MyBenefitsCopy;
+  copy: AppCopy;
   lang: LangCode;
   profile: UserProfile | null;
   onSaveProfile: (data: Omit<UserProfile, 'id' | 'updatedAt'>) => Promise<void>;
@@ -66,7 +67,6 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState(false);
   const [copiedMsg, setCopiedMsg] = useState(false);
-  const [speaking, setSpeaking] = useState(false);
   const [sensitiveNote, setSensitiveNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -94,8 +94,11 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
   const age = calculateAgeFromDob(form.dob);
 
   const handleNameChange = (value: string) => {
-    // Reject accidental numeric ID strings (Aadhaar/account) or PAN/IFSC codes in name field
-    if (/\d{6,}/.test(value) || /\b[A-Za-z]{5}\d{4}[A-Za-z]\b/.test(value) || /\b[A-Za-z]{4}0[A-Za-z0-9]{6}\b/.test(value)) {
+    if (
+      /\d{6,}/.test(value) ||
+      /\b[A-Za-z]{5}\d{4}[A-Za-z]\b/.test(value) ||
+      /\b[A-Za-z]{4}0[A-Za-z0-9]{6}\b/.test(value)
+    ) {
       setSensitiveNote(copy.profile.safetyWarn);
       return;
     }
@@ -131,7 +134,6 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
       setCopiedMsg(true);
       window.setTimeout(() => setCopiedMsg(false), 2600);
     } catch {
-      // Fallback copy
       const area = document.createElement('textarea');
       area.value = report;
       area.style.position = 'fixed';
@@ -143,24 +145,13 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
         setCopiedMsg(true);
         window.setTimeout(() => setCopiedMsg(false), 2600);
       } catch {
-        // Ignore if clipboard blocked
+        // Ignore clipboard denial
       }
       document.body.removeChild(area);
     }
   };
 
-  const handleListen = () => {
-    if (speaking) {
-      stopSpeaking();
-      setSpeaking(false);
-      return;
-    }
-    const text =
-      lang === 'hi'
-        ? `${copy.profile.title}. ${copy.profile.safetyWarn}. आयु: ${age !== null ? age : 'अज्ञात'} वर्ष। राज्य: ${form.state}।`
-        : `${copy.profile.title}. ${copy.profile.safetyWarn}. Calculated age: ${age !== null ? age : 'not entered'} years. State: ${form.state}.`;
-    speakText(text, lang, () => setSpeaking(true), () => setSpeaking(false));
-  };
+  const headingSpeech = `${copy.profile.title}. ${copy.profile.subtitle} ${copy.profile.safetyWarn}`;
 
   return (
     <div className="mb-card-stack">
@@ -170,15 +161,14 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
             <h2>{copy.profile.title}</h2>
             <p className="mb-sub">{copy.profile.subtitle}</p>
           </div>
-          <button
-            type="button"
-            className="mb-btn mb-btn-ghost"
-            onClick={handleListen}
-            aria-label={speaking ? copy.stop : copy.listen}
-          >
-            {speaking ? <Square size={13} aria-hidden="true" /> : <Volume2 size={14} aria-hidden="true" />}
-            <span>{speaking ? copy.stop : copy.listen}</span>
-          </button>
+          <SpeakButton
+            id="profile-head"
+            text={headingSpeech}
+            lang={lang}
+            listenLabel={copy.voice.listen}
+            stopLabel={copy.voice.stop}
+            noVoiceLabel={copy.voice.noVoice}
+          />
         </div>
 
         <div className="mb-warn-strip" style={{ marginTop: 14 }} role="note">
@@ -203,7 +193,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
               className="mb-input"
               maxLength={80}
               autoComplete="off"
-              placeholder={lang === 'hi' ? 'जैसे: सुनीता देवी' : 'e.g. Sunita Devi'}
+              placeholder={copy.profile.namePlaceholder}
               value={form.fullName}
               onChange={(e) => handleNameChange(e.target.value)}
             />
@@ -225,10 +215,14 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
 
           <div>
             <div className="mb-label">{copy.profile.ageLabel}</div>
-            <div className="mb-inner-box" style={{ minHeight: 44, display: 'flex', alignItems: 'center' }} data-testid="profile-age-display">
+            <div
+              className="mb-inner-box"
+              style={{ minHeight: 44, display: 'flex', alignItems: 'center' }}
+              data-testid="profile-age-display"
+            >
               {age !== null ? (
                 <span>
-                  {age} {lang === 'hi' ? 'वर्ष' : 'years'}
+                  {age} {copy.profile.yearsUnit}
                 </span>
               ) : (
                 <span className="mb-meta">—</span>
@@ -266,13 +260,11 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                 setForm((prev) => ({ ...prev, category: e.target.value as BenefitCategory }))
               }
             >
-              <option value="women_children">
-                {lang === 'hi' ? 'महिलाएं एवं बच्चे' : 'Women & Children'}
-              </option>
-              <option value="student">{lang === 'hi' ? 'छात्र / विद्यार्थी' : 'Student'}</option>
-              <option value="pensioner">{lang === 'hi' ? 'पेंशनर / वरिष्ठ नागरिक' : 'Pensioner'}</option>
-              <option value="labourer">{lang === 'hi' ? 'श्रमिक / कामगार' : 'Labourer'}</option>
-              <option value="general">{lang === 'hi' ? 'सामान्य' : 'General'}</option>
+              <option value="women_children">{copy.profile.categories.women_children}</option>
+              <option value="student">{copy.profile.categories.student}</option>
+              <option value="pensioner">{copy.profile.categories.pensioner}</option>
+              <option value="labourer">{copy.profile.categories.labourer}</option>
+              <option value="general">{copy.profile.categories.general}</option>
             </select>
           </div>
 
@@ -288,11 +280,11 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                 setForm((prev) => ({ ...prev, incomeBand: e.target.value as IncomeBand }))
               }
             >
-              <option value="below_1l">{lang === 'hi' ? '₹1 लाख से कम' : 'Below ₹1,00,000'}</option>
-              <option value="1l_to_2_5l">{lang === 'hi' ? '₹1 – ₹2.5 लाख' : '₹1,00,000 – ₹2,50,000'}</option>
-              <option value="2_5l_to_5l">{lang === 'hi' ? '₹2.5 – ₹5 लाख' : '₹2,50,000 – ₹5,00,000'}</option>
-              <option value="5l_to_8l">{lang === 'hi' ? '₹5 – ₹8 लाख' : '₹5,00,000 – ₹8,00,000'}</option>
-              <option value="above_8l">{lang === 'hi' ? '₹8 लाख से अधिक' : 'Above ₹8,00,000'}</option>
+              <option value="below_1l">{copy.profile.incomes.below_1l}</option>
+              <option value="1l_to_2_5l">{copy.profile.incomes['1l_to_2_5l']}</option>
+              <option value="2_5l_to_5l">{copy.profile.incomes['2_5l_to_5l']}</option>
+              <option value="5l_to_8l">{copy.profile.incomes['5l_to_8l']}</option>
+              <option value="above_8l">{copy.profile.incomes.above_8l}</option>
             </select>
           </div>
 
@@ -308,10 +300,10 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                 setForm((prev) => ({ ...prev, rationCard: e.target.value as RationCardType }))
               }
             >
-              <option value="aay">{lang === 'hi' ? 'AAY (अंत्योदय)' : 'AAY (Antyodaya)'}</option>
-              <option value="phh_bpl">{lang === 'hi' ? 'PHH / BPL' : 'PHH / BPL'}</option>
-              <option value="apl">{lang === 'hi' ? 'APL' : 'APL'}</option>
-              <option value="none">{lang === 'hi' ? 'राशन कार्ड नहीं है' : 'No Ration Card'}</option>
+              <option value="aay">{copy.profile.rations.aay}</option>
+              <option value="phh_bpl">{copy.profile.rations.phh_bpl}</option>
+              <option value="apl">{copy.profile.rations.apl}</option>
+              <option value="none">{copy.profile.rations.none}</option>
             </select>
           </div>
         </div>
@@ -333,7 +325,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
               <div className="mb-form-grid">
                 <div>
                   <label htmlFor="profile-gender" className="mb-label">
-                    {lang === 'hi' ? 'लिंग' : 'Gender'}
+                    {copy.profile.genderLabel}
                   </label>
                   <select
                     id="profile-gender"
@@ -346,18 +338,16 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       }))
                     }
                   >
-                    <option value="female">{lang === 'hi' ? 'महिला' : 'Female'}</option>
-                    <option value="male">{lang === 'hi' ? 'पुरुष' : 'Male'}</option>
-                    <option value="other">{lang === 'hi' ? 'अन्य' : 'Other'}</option>
-                    <option value="prefer_not">
-                      {lang === 'hi' ? 'बताना नहीं चाहते' : 'Prefer not to say'}
-                    </option>
+                    <option value="female">{copy.profile.genders.female}</option>
+                    <option value="male">{copy.profile.genders.male}</option>
+                    <option value="other">{copy.profile.genders.other}</option>
+                    <option value="prefer_not">{copy.profile.genders.prefer_not}</option>
                   </select>
                 </div>
 
                 <div>
                   <label htmlFor="profile-marital" className="mb-label">
-                    {lang === 'hi' ? 'वैवाहिक स्थिति' : 'Marital Status'}
+                    {copy.profile.maritalLabel}
                   </label>
                   <select
                     id="profile-marital"
@@ -370,17 +360,17 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       }))
                     }
                   >
-                    <option value="single">{lang === 'hi' ? 'अविवाहित' : 'Single'}</option>
-                    <option value="married">{lang === 'hi' ? 'विवाहित' : 'Married'}</option>
-                    <option value="widowed">{lang === 'hi' ? 'विधवा / विधुर' : 'Widowed'}</option>
-                    <option value="separated">{lang === 'hi' ? 'अलग' : 'Separated'}</option>
-                    <option value="na">{lang === 'hi' ? 'लागू नहीं' : 'N/A'}</option>
+                    <option value="single">{copy.profile.maritals.single}</option>
+                    <option value="married">{copy.profile.maritals.married}</option>
+                    <option value="widowed">{copy.profile.maritals.widowed}</option>
+                    <option value="separated">{copy.profile.maritals.separated}</option>
+                    <option value="na">{copy.profile.maritals.na}</option>
                   </select>
                 </div>
 
                 <div>
                   <label htmlFor="profile-npci" className="mb-label">
-                    {lang === 'hi' ? 'NPCI DBT सीडिंग स्थिति' : 'NPCI DBT Seeding Status'}
+                    {copy.profile.npciLabel}
                   </label>
                   <select
                     id="profile-npci"
@@ -393,15 +383,15 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       }))
                     }
                   >
-                    <option value="confirmed">{lang === 'hi' ? 'सक्रिय / सुनिश्चित' : 'Confirmed Active'}</option>
-                    <option value="unsure">{lang === 'hi' ? 'पक्का पता नहीं' : 'Not Sure'}</option>
-                    <option value="not_seeded">{lang === 'hi' ? 'सीड नहीं है' : 'Not Seeded'}</option>
+                    <option value="confirmed">{copy.profile.npciOptions.confirmed}</option>
+                    <option value="unsure">{copy.profile.npciOptions.unsure}</option>
+                    <option value="not_seeded">{copy.profile.npciOptions.not_seeded}</option>
                   </select>
                 </div>
 
                 <div>
                   <label htmlFor="profile-bank-age" className="mb-label">
-                    {lang === 'hi' ? 'प्राथमिक बैंक खाते की आयु' : 'Primary Bank Account Age'}
+                    {copy.profile.bankAgeLabel}
                   </label>
                   <select
                     id="profile-bank-age"
@@ -414,10 +404,10 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       }))
                     }
                   >
-                    <option value="under_6m">{lang === 'hi' ? '6 महीने से कम (नया)' : 'Under 6 months (New)'}</option>
-                    <option value="6m_to_2y">{lang === 'hi' ? '6 महीने – 2 वर्ष' : '6 months – 2 years'}</option>
-                    <option value="over_2y">{lang === 'hi' ? '2 वर्ष से अधिक' : 'Over 2 years'}</option>
-                    <option value="unsure">{lang === 'hi' ? 'अनिश्चित' : 'Unsure'}</option>
+                    <option value="under_6m">{copy.profile.bankAgeOptions.under_6m}</option>
+                    <option value="6m_to_2y">{copy.profile.bankAgeOptions['6m_to_2y']}</option>
+                    <option value="over_2y">{copy.profile.bankAgeOptions.over_2y}</option>
+                    <option value="unsure">{copy.profile.bankAgeOptions.unsure}</option>
                   </select>
                 </div>
 
@@ -429,9 +419,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       setForm((prev) => ({ ...prev, hasGirlChildUnder10: e.target.checked }))
                     }
                   />
-                  <span>
-                    {lang === 'hi' ? '10 वर्ष से कम आयु की बालिका है' : 'Girl child under age 10 in household'}
-                  </span>
+                  <span>{copy.profile.checks.girlChild}</span>
                 </label>
 
                 <label className="mb-check-row">
@@ -442,9 +430,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       setForm((prev) => ({ ...prev, isPregnantOrLactating: e.target.checked }))
                     }
                   />
-                  <span>
-                    {lang === 'hi' ? 'गर्भवती / स्तनपान कराने वाली माता' : 'Pregnant or lactating mother'}
-                  </span>
+                  <span>{copy.profile.checks.pregnant}</span>
                 </label>
 
                 <label className="mb-check-row">
@@ -455,9 +441,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       setForm((prev) => ({ ...prev, isEnrolledStudent: e.target.checked }))
                     }
                   />
-                  <span>
-                    {lang === 'hi' ? 'वर्तमान में नामांकित छात्र' : 'Currently enrolled student'}
-                  </span>
+                  <span>{copy.profile.checks.student}</span>
                 </label>
 
                 <label className="mb-check-row">
@@ -468,9 +452,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       setForm((prev) => ({ ...prev, isUnorganizedWorker: e.target.checked }))
                     }
                   />
-                  <span>
-                    {lang === 'hi' ? 'असंगठित क्षेत्र के श्रमिक' : 'Unorganized sector worker'}
-                  </span>
+                  <span>{copy.profile.checks.worker}</span>
                 </label>
 
                 <label className="mb-check-row">
@@ -481,7 +463,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       setForm((prev) => ({ ...prev, hasEshramCard: e.target.checked }))
                     }
                   />
-                  <span>{lang === 'hi' ? 'e-Shram कार्ड उपलब्ध है' : 'Has e-Shram card'}</span>
+                  <span>{copy.profile.checks.eshram}</span>
                 </label>
 
                 <label className="mb-check-row">
@@ -492,7 +474,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
                       setForm((prev) => ({ ...prev, hasJobCard: e.target.checked }))
                     }
                   />
-                  <span>{lang === 'hi' ? 'मनरेगा जॉब कार्ड उपलब्ध है' : 'Has MGNREGA job card'}</span>
+                  <span>{copy.profile.checks.jobCard}</span>
                 </label>
               </div>
             </div>
@@ -509,19 +491,15 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
             >
               {saving ? (
                 <>
-                  <CoinLoader size="xs" label="Saving profile" />
-                  <span>{lang === 'hi' ? 'सेव हो रहा है...' : 'Saving...'}</span>
+                  <CoinLoader size="xs" label={copy.profile.saving} />
+                  <span>{copy.profile.saving}</span>
                 </>
               ) : (
                 <span>{copy.profile.saveBtn}</span>
               )}
             </button>
 
-            <button
-              type="button"
-              className="mb-btn"
-              onClick={handleCopyReport}
-            >
+            <button type="button" className="mb-btn" onClick={handleCopyReport}>
               {copiedMsg ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
               <span>{copiedMsg ? copy.profile.copied : copy.profile.copyReportBtn}</span>
             </button>
@@ -529,8 +507,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
 
           {profile?.updatedAt && (
             <span className="mb-meta">
-              {lang === 'hi' ? 'अंतिम सेव: ' : 'Saved locally: '}
-              {new Date(profile.updatedAt).toLocaleDateString()}
+              {copy.profile.savedAt} {new Date(profile.updatedAt).toLocaleDateString()}
             </span>
           )}
         </div>

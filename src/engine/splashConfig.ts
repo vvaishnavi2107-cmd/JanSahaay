@@ -1,19 +1,19 @@
 export type SplashPhase = 'enter' | 'threads' | 'meet' | 'reveal' | 'ready';
 
 export const SPLASH_TIMELINE = {
-  /** Phase 1: Hands glide in from opposite diagonal edges (0ms – 1400ms) */
-  handsEnterEndMs: 1400,
-  /** Phase 2: Golden energy threads draw between fingertips (1000ms – 2200ms) */
-  threadsStartMs: 1000,
-  threadsEndMs: 2200,
-  /** Phase 3: Hands glide closer and meet with golden pulse flare (2200ms – 3000ms) */
-  meetStartMs: 2200,
-  meetEndMs: 3000,
-  /** Phase 4: Hands recede to 0.16 watermark & entry card rises (2800ms – 3600ms) */
-  revealStartMs: 2800,
-  revealEndMs: 3600,
+  /** Phase 1: Hands glide in from opposite diagonal edges (0ms – 1150ms) */
+  handsEnterEndMs: 1150,
+  /** Phase 2: Golden energy threads draw between fingertips (800ms – 1850ms) */
+  threadsStartMs: 800,
+  threadsEndMs: 1850,
+  /** Phase 3: Hands glide closer and meet with golden pulse flare (1850ms – 2450ms) */
+  meetStartMs: 1850,
+  meetEndMs: 2450,
+  /** Phase 4: Hands recede to 0.16 watermark & entry card rises (2350ms – 3000ms) */
+  revealStartMs: 2350,
+  revealEndMs: 3000,
   /** Brief CoinLoader transition when clicking Enter (ms) */
-  enterTransitionMs: 650,
+  enterTransitionMs: 600,
   /** Brief CoinLoader transition when scanning a message (ms) */
   scanTransitionMs: 520,
 } as const;

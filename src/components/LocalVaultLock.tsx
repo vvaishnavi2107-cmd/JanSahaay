@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { Lock, RotateCcw, ShieldCheck } from 'lucide-react';
+import { Lock, RotateCcw } from 'lucide-react';
 import { clearAllLocalData } from '../db';
-import type { MyBenefitsCopy } from '../data/myBenefitsI18n';
+import type { AppCopy } from '../i18n';
 import {
   generateSixDigitCode,
   getStoredLockHash,
@@ -13,7 +13,7 @@ import { CoinLoader } from './CoinLoader';
 import { GlassCard } from './GlassCard';
 
 interface LocalVaultLockProps {
-  copy: MyBenefitsCopy;
+  copy: AppCopy;
   onUnlocked: () => void;
 }
 
@@ -89,9 +89,7 @@ export function LocalVaultLock({ copy, onUnlocked }: LocalVaultLockProps) {
     <div className="mb-vault-root" role="main" aria-label="Local vault lock">
       <div className="mb-vault-box">
         <div className="mb-vault-brand">
-          <span className="mb-brand-mark" aria-hidden="true" style={{ width: 42, height: 42 }}>
-            <ShieldCheck size={20} />
-          </span>
+          <CoinLoader size="md" label={copy.brand} />
           <h1 className="brand-serif">{copy.brand}</h1>
           <p className="mb-meta" style={{ margin: 0 }}>
             {copy.tagline}

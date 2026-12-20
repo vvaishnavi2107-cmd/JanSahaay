@@ -1,44 +1,39 @@
 import { useState, type FormEvent } from 'react';
-import { ShieldAlert, Square, Volume2 } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 import type { ScamScanRecord } from '../db';
 import type { LangCode } from '../data/langMeta';
-import type { MyBenefitsCopy } from '../data/myBenefitsI18n';
+import type { AppCopy } from '../i18n';
 import { runScamShieldScan, type ExtendedScamResult } from '../engine/scamShield';
-import { speakText, stopSpeaking } from '../engine/speechHelper';
 import { CoinLoader } from './CoinLoader';
 import { GlassCard } from './GlassCard';
+import { SpeakButton } from './SpeakButton';
 
 interface ScamShieldTabProps {
-  copy: MyBenefitsCopy;
+  copy: AppCopy;
   lang: LangCode;
   history: ScamScanRecord[];
   onSaveScan: (record: Omit<ScamScanRecord, 'id'>) => Promise<void>;
 }
 
-const SCAM_PRESETS = [
+const SCAM_PRESETS: Array<{ id: keyof AppCopy['scam']['presetLabels']; text: string }> = [
   {
     id: 'kyc',
-    label: 'Fake KYC SMS',
     text: 'URGENT: Your bank account and DBT subsidy will be blocked today. Update KYC immediately at hxxps://kyc-update-bank.xyz/verify or lose Rs 2000.',
   },
   {
     id: 'upi',
-    label: 'UPI Collect Trap',
     text: 'Congratulations! Rs 4,500 scholarship refund approved. Scan QR code and enter your UPI PIN to receive money into your account.',
   },
   {
     id: 'dbt',
-    label: 'Fake DBT Refund',
     text: 'PM Kisan / Ladli Behna pending subsidy Rs 6,000 claim now! Click bit.ly/dbt-claim-free and pay Rs 99 verification fee.',
   },
   {
     id: 'pension',
-    label: 'Pension Life Cert Call',
     text: 'Dear Pensioner, your PPO number is cancelled. Share OTP to renew Jeevan Pramaan Life Certificate online now.',
   },
   {
     id: 'apk',
-    label: '.APK Instant Loan',
     text: '0% interest instant loan Rs 50,000 no CIBIL check! Download loan-fast.apk from WhatsApp link and pay processing fee Rs 499.',
   },
 ];
@@ -47,7 +42,6 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
   const [message, setMessage] = useState('');
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<ExtendedScamResult | null>(null);
-  const [speaking, setSpeaking] = useState(false);
 
   const handleScan = (e?: FormEvent) => {
     e?.preventDefault();
@@ -81,24 +75,29 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
         ? copy.scam.verdictWarn
         : copy.scam.verdictSafe;
 
-  const handleListen = () => {
-    if (!result) return;
-    if (speaking) {
-      stopSpeaking();
-      setSpeaking(false);
-      return;
-    }
-    const text = `${verdictLabel(result.verdict)}. Risk score ${result.riskScore} out of 100. ${result.categories
-      .map((c) => `${c.label}. ${c.explanation}`)
-      .join(' ')}`;
-    speakText(text, lang, () => setSpeaking(true), () => setSpeaking(false));
-  };
+  const resultSpeech = result
+    ? `${verdictLabel(result.verdict)}. ${result.riskScore}/100. ${result.categories
+        .map((c) => `${c.label}. ${c.explanation}`)
+        .join(' ')}`
+    : '';
 
   return (
     <div className="mb-card-stack">
       <GlassCard>
-        <h2>{copy.scam.title}</h2>
-        <p className="mb-sub">{copy.scam.subtitle}</p>
+        <div className="mb-section-head">
+          <div>
+            <h2>{copy.scam.title}</h2>
+            <p className="mb-sub">{copy.scam.subtitle}</p>
+          </div>
+          <SpeakButton
+            id="scam-head"
+            text={`${copy.scam.title}. ${copy.scam.subtitle}`}
+            lang={lang}
+            listenLabel={copy.voice.listen}
+            stopLabel={copy.voice.stop}
+            noVoiceLabel={copy.voice.noVoice}
+          />
+        </div>
 
         <div className="mb-quick-row" style={{ marginTop: 14 }}>
           {SCAM_PRESETS.map((preset) => (
@@ -111,14 +110,14 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
                 setResult(null);
               }}
             >
-              {preset.label}
+              {copy.scam.presetLabels[preset.id]}
             </button>
           ))}
         </div>
 
         <form onSubmit={handleScan} style={{ marginTop: 14 }}>
           <label htmlFor="scam-input" className="mb-label">
-            {lang === 'hi' ? 'संदिग्ध संदेश या लिंक' : 'Suspicious SMS, WhatsApp text, or link'}
+            {copy.scam.inputLabel}
           </label>
           <textarea
             id="scam-input"
@@ -150,8 +149,6 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
               onClick={() => {
                 setMessage('');
                 setResult(null);
-                stopSpeaking();
-                setSpeaking(false);
               }}
             >
               {copy.scam.clearBtn}
@@ -179,10 +176,14 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
               )}
             </div>
 
-            <button type="button" className="mb-btn mb-btn-ghost" onClick={handleListen}>
-              {speaking ? <Square size={12} aria-hidden="true" /> : <Volume2 size={13} aria-hidden="true" />}
-              <span>{speaking ? copy.stop : copy.listen}</span>
-            </button>
+            <SpeakButton
+              id="scam-verdict"
+              text={resultSpeech}
+              lang={lang}
+              listenLabel={copy.voice.listen}
+              stopLabel={copy.voice.stop}
+              noVoiceLabel={copy.voice.noVoice}
+            />
           </div>
 
           {result.categories.length > 0 && (
@@ -201,9 +202,7 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
 
           {result.linkReports.length > 0 && (
             <div style={{ marginTop: 16 }}>
-              <div className="mb-label">
-                {lang === 'hi' ? 'गैर-क्लिक लिंक विश्लेषण' : 'Non-Clickable Link Report'}
-              </div>
+              <div className="mb-label">{copy.scam.linkReportLabel}</div>
               <pre className="mb-pre-box">
                 {result.linkReports
                   .map((l) => {
@@ -221,9 +220,7 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
           )}
 
           <div className="mb-inner-box" style={{ marginTop: 14 }}>
-            <div className="mb-label">
-              {lang === 'hi' ? 'सुरक्षित सहेजा गया अंश' : 'Redacted Preview Saved Locally'}
-            </div>
+            <div className="mb-label">{copy.scam.previewLabel}</div>
             <p className="mb-meta" style={{ margin: 0, wordBreak: 'break-word' }}>
               {result.redactedPreview}
             </p>

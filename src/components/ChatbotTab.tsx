@@ -1,15 +1,17 @@
-import { useState, type FormEvent } from 'react';
-import { Send, ShieldAlert, Square, Trash2, Volume2 } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Send, ShieldAlert, Trash2 } from 'lucide-react';
+import { getLocalizedFaqs } from '../data/faqLocalized';
 import type { LangCode } from '../data/langMeta';
-import type { MyBenefitsCopy } from '../data/myBenefitsI18n';
 import kbData from '../data/knowledgeBase.json';
+import type { AppCopy } from '../i18n';
 import { answerOfflineFaq, type KnowledgeEntry } from '../engine/faqMatcher';
 import { detectSensitiveData } from '../engine/sensitiveGuard';
-import { speakText, stopSpeaking } from '../engine/speechHelper';
+import { stopSpeaking } from '../engine/speechHelper';
 import { GlassCard } from './GlassCard';
+import { SpeakButton } from './SpeakButton';
 
 interface ChatbotTabProps {
-  copy: MyBenefitsCopy;
+  copy: AppCopy;
   lang: LangCode;
 }
 
@@ -32,12 +34,19 @@ export function ChatbotTab({ copy, lang }: ChatbotTabProps) {
   ]);
   const [draft, setDraft] = useState('');
   const [sensitiveAlert, setSensitiveAlert] = useState<string | null>(null);
-  const [speakingId, setSpeakingId] = useState<string | null>(null);
 
-  const isHi = lang === 'hi';
+  const quickFaqs = useMemo(() => getLocalizedFaqs(lang).slice(0, 6), [lang]);
+
+  useEffect(() => {
+    // Keep the initial welcome greeting translated when switching languages
+    setMessages((prev) =>
+      prev.length === 1 && prev[0].id === 'welcome'
+        ? [{ id: 'welcome', role: 'bot', text: copy.chat.welcome }]
+        : prev
+    );
+  }, [copy.chat.welcome]);
 
   const handleDraftChange = (val: string) => {
-    // Live Sensitive-Data Redactor: immediately clears input on Aadhaar, PAN, IFSC, bank account, OTP, PIN, or CVV
     const check = detectSensitiveData(val);
     if (check.triggered) {
       setDraft('');
@@ -57,11 +66,11 @@ export function ChatbotTab({ copy, lang }: ChatbotTabProps) {
     setDraft(val);
   };
 
-  const askQuestion = (rawQuery: string) => {
+  const askQuestion = (rawQuery: string, directId?: string) => {
     const trimmed = rawQuery.trim();
     if (!trimmed) return;
 
-    const reply = answerOfflineFaq(trimmed, KB_ENTRIES, lang);
+    const reply = answerOfflineFaq(trimmed, KB_ENTRIES, lang, directId);
     if (reply.mode === 'sensitive') {
       setDraft('');
       setSensitiveAlert(copy.chat.sensitiveCleared);
@@ -91,18 +100,8 @@ export function ChatbotTab({ copy, lang }: ChatbotTabProps) {
     askQuestion(draft);
   };
 
-  const handleListen = (item: ChatItem) => {
-    if (speakingId === item.id) {
-      stopSpeaking();
-      setSpeakingId(null);
-      return;
-    }
-    speakText(item.text, lang, () => setSpeakingId(item.id), () => setSpeakingId(null));
-  };
-
   const handleClear = () => {
     stopSpeaking();
-    setSpeakingId(null);
     setSensitiveAlert(null);
     setDraft('');
     setMessages([{ id: 'welcome', role: 'bot', text: copy.chat.welcome }]);
@@ -116,10 +115,20 @@ export function ChatbotTab({ copy, lang }: ChatbotTabProps) {
             <h2>{copy.chat.title}</h2>
             <p className="mb-sub">{copy.chat.subtitle}</p>
           </div>
-          <button type="button" className="mb-btn mb-btn-ghost" onClick={handleClear}>
-            <Trash2 size={13} aria-hidden="true" />
-            <span>{copy.chat.clearBtn}</span>
-          </button>
+          <div className="mb-btn-group">
+            <SpeakButton
+              id="chat-head"
+              text={`${copy.chat.title}. ${copy.chat.subtitle}`}
+              lang={lang}
+              listenLabel={copy.voice.listen}
+              stopLabel={copy.voice.stop}
+              noVoiceLabel={copy.voice.noVoice}
+            />
+            <button type="button" className="mb-btn mb-btn-ghost" onClick={handleClear}>
+              <Trash2 size={13} aria-hidden="true" />
+              <span>{copy.chat.clearBtn}</span>
+            </button>
+          </div>
         </div>
 
         {sensitiveAlert && (
@@ -130,52 +139,41 @@ export function ChatbotTab({ copy, lang }: ChatbotTabProps) {
         )}
 
         <div className="mb-chat-log" style={{ marginTop: 16 }} aria-live="polite">
-          {messages.map((item) => {
-            const isSpeaking = speakingId === item.id;
-            return (
-              <div
-                key={item.id}
-                className={`mb-chat-msg ${item.role} ${item.sensitive ? 'sensitive' : ''}`}
-              >
-                <div className="mb-chat-head">
-                  <span>{item.role === 'user' ? copy.chat.you : copy.chat.assistant}</span>
-                  {item.role === 'bot' && (
-                    <button
-                      type="button"
-                      className="mb-btn mb-btn-ghost"
-                      style={{ minHeight: 28, padding: '0 8px', fontSize: 10.5 }}
-                      onClick={() => handleListen(item)}
-                      aria-label={isSpeaking ? copy.stop : copy.listen}
-                    >
-                      {isSpeaking ? (
-                        <Square size={11} aria-hidden="true" />
-                      ) : (
-                        <Volume2 size={12} aria-hidden="true" />
-                      )}
-                      <span>{isSpeaking ? copy.stop : copy.listen}</span>
-                    </button>
-                  )}
-                </div>
-                <div style={{ whiteSpace: 'pre-wrap' }}>{item.text}</div>
+          {messages.map((item) => (
+            <div
+              key={item.id}
+              className={`mb-chat-msg ${item.role} ${item.sensitive ? 'sensitive' : ''}`}
+            >
+              <div className="mb-chat-head">
+                <span>{item.role === 'user' ? copy.chat.you : copy.chat.assistant}</span>
+                {item.role === 'bot' && (
+                  <SpeakButton
+                    id={`chat-${item.id}`}
+                    text={item.text}
+                    lang={lang}
+                    listenLabel={copy.voice.listen}
+                    stopLabel={copy.voice.stop}
+                    noVoiceLabel={copy.voice.noVoice}
+                    compact
+                  />
+                )}
               </div>
-            );
-          })}
+              <div style={{ whiteSpace: 'pre-wrap' }}>{item.text}</div>
+            </div>
+          ))}
         </div>
 
         <div className="mb-quick-row" style={{ marginTop: 14 }}>
-          {KB_ENTRIES.slice(0, 6).map((entry) => {
-            const q = isHi ? entry.questionHi : entry.questionEn;
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                className="mb-quick-btn"
-                onClick={() => askQuestion(q)}
-              >
-                {q}
-              </button>
-            );
-          })}
+          {quickFaqs.map((faq) => (
+            <button
+              key={faq.id}
+              type="button"
+              className="mb-quick-btn"
+              onClick={() => askQuestion(faq.question, faq.id)}
+            >
+              {faq.question}
+            </button>
+          ))}
         </div>
 
         <form onSubmit={handleSubmit} className="mb-chat-form" style={{ marginTop: 14 }}>

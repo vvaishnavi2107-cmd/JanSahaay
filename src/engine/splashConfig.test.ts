@@ -10,13 +10,13 @@ import {
 
 test('getSplashPhase progresses cleanly across all 4 cinematic phases', () => {
   assert.equal(getSplashPhase(0), 'enter');
-  assert.equal(getSplashPhase(999), 'enter');
+  assert.equal(getSplashPhase(SPLASH_TIMELINE.threadsStartMs - 1), 'enter');
   assert.equal(getSplashPhase(SPLASH_TIMELINE.threadsStartMs), 'threads');
-  assert.equal(getSplashPhase(1800), 'threads');
+  assert.equal(getSplashPhase(SPLASH_TIMELINE.meetStartMs - 1), 'threads');
   assert.equal(getSplashPhase(SPLASH_TIMELINE.meetStartMs), 'meet');
-  assert.equal(getSplashPhase(2600), 'meet');
+  assert.equal(getSplashPhase(SPLASH_TIMELINE.revealStartMs - 1), 'meet');
   assert.equal(getSplashPhase(SPLASH_TIMELINE.revealStartMs), 'reveal');
-  assert.equal(getSplashPhase(3200), 'reveal');
+  assert.equal(getSplashPhase(SPLASH_TIMELINE.revealEndMs - 1), 'reveal');
   assert.equal(getSplashPhase(SPLASH_TIMELINE.revealEndMs), 'ready');
   assert.equal(getSplashPhase(9000), 'ready');
 });

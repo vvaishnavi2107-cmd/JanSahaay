@@ -1,20 +1,20 @@
 import { useState, type FormEvent } from 'react';
-import { Download, Square, Volume2 } from 'lucide-react';
+import { Download } from 'lucide-react';
 import type { PaymentCheckRecord, UserProfile } from '../db';
 import type { LangCode } from '../data/langMeta';
-import type { MyBenefitsCopy } from '../data/myBenefitsI18n';
+import type { AppCopy } from '../i18n';
 import {
   diagnosePaymentStatus,
   renderActionCardDataUrl,
   type PaymentDiagnosticInput,
   type PaymentDiagnosticResult,
 } from '../engine/paymentDiagnostics';
-import { speakText, stopSpeaking } from '../engine/speechHelper';
 import { CoinLoader } from './CoinLoader';
 import { GlassCard } from './GlassCard';
+import { SpeakButton } from './SpeakButton';
 
 interface PaymentTabProps {
-  copy: MyBenefitsCopy;
+  copy: AppCopy;
   lang: LangCode;
   profile: UserProfile | null;
   history: PaymentCheckRecord[];
@@ -37,7 +37,6 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
   const [input, setInput] = useState<PaymentDiagnosticInput>(DEFAULT_INPUT);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<PaymentDiagnosticResult | null>(null);
-  const [speaking, setSpeaking] = useState(false);
 
   const handleRunCheck = (e: FormEvent) => {
     e.preventDefault();
@@ -52,7 +51,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
         setResult(out);
         await onSaveCheck({
           createdAt: new Date().toISOString(),
-          schemeName: input.schemeName.trim() || 'DBT Benefit Scheme',
+          schemeName: input.schemeName.trim() || copy.payment.title,
           applicationDate: input.applicationDate,
           expectedAmount: Number(input.expectedAmount) || 0,
           monthsReceived: Number(input.monthsReceived) || 0,
@@ -80,36 +79,43 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
     document.body.removeChild(link);
   };
 
-  const handleListen = () => {
-    if (!result) return;
-    if (speaking) {
-      stopSpeaking();
-      setSpeaking(false);
-      return;
-    }
-    const text = `Risk level: ${result.riskLevel}. ${result.flags
-      .map((f) => `${f.title}. ${f.summary}`)
-      .join(' ')}`;
-    speakText(text, lang, () => setSpeaking(true), () => setSpeaking(false));
-  };
+  const riskLabel = (level: 'high' | 'medium' | 'low') => copy.payment.riskLabels[level];
+
+  const resultSpeech = result
+    ? `${copy.payment.riskPrefix} ${riskLabel(result.riskLevel)}. ${result.flags
+        .map((f) => `${f.title}. ${f.summary}`)
+        .join(' ')}`
+    : '';
 
   return (
     <div className="mb-card-stack">
       <GlassCard>
-        <h2>{copy.payment.title}</h2>
-        <p className="mb-sub">{copy.payment.subtitle}</p>
+        <div className="mb-section-head">
+          <div>
+            <h2>{copy.payment.title}</h2>
+            <p className="mb-sub">{copy.payment.subtitle}</p>
+          </div>
+          <SpeakButton
+            id="payment-head"
+            text={`${copy.payment.title}. ${copy.payment.subtitle}`}
+            lang={lang}
+            listenLabel={copy.voice.listen}
+            stopLabel={copy.voice.stop}
+            noVoiceLabel={copy.voice.noVoice}
+          />
+        </div>
 
         <form onSubmit={handleRunCheck} style={{ marginTop: 18 }}>
           <div className="mb-form-grid">
             <div className="mb-field-full">
               <label htmlFor="pay-scheme" className="mb-label">
-                {lang === 'hi' ? 'योजना का नाम' : 'Scheme Name'}
+                {copy.payment.schemeLabel}
               </label>
               <input
                 id="pay-scheme"
                 type="text"
                 className="mb-input"
-                placeholder={lang === 'hi' ? 'जैसे: PMMVY / वृद्धावस्था पेंशन / छात्रवृत्ति' : 'e.g. PMMVY / Old-Age Pension / Scholarship'}
+                placeholder={copy.payment.schemePlaceholder}
                 value={input.schemeName}
                 onChange={(e) => setInput((prev) => ({ ...prev, schemeName: e.target.value }))}
               />
@@ -117,7 +123,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
 
             <div>
               <label htmlFor="pay-app-date" className="mb-label">
-                {lang === 'hi' ? 'आवेदन तिथि' : 'Application Date'}
+                {copy.payment.appDateLabel}
               </label>
               <input
                 id="pay-app-date"
@@ -130,7 +136,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
 
             <div>
               <label htmlFor="pay-amount" className="mb-label">
-                {lang === 'hi' ? 'अपेक्षित मासिक/किश्त राशि (₹)' : 'Expected Installment Amount (₹)'}
+                {copy.payment.amountLabel}
               </label>
               <input
                 id="pay-amount"
@@ -147,7 +153,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
 
             <div>
               <label htmlFor="pay-received" className="mb-label">
-                {lang === 'hi' ? 'अब तक मिली किश्तें' : 'Months / Installments Received'}
+                {copy.payment.receivedLabel}
               </label>
               <input
                 id="pay-received"
@@ -163,7 +169,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
 
             <div>
               <label htmlFor="pay-missed" className="mb-label">
-                {lang === 'hi' ? 'छूटी हुई किश्तें' : 'Months / Installments Missed'}
+                {copy.payment.missedLabel}
               </label>
               <input
                 id="pay-missed"
@@ -179,13 +185,13 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
 
             <div className="mb-field-full">
               <label htmlFor="pay-credit-date" className="mb-label">
-                {lang === 'hi' ? 'सामान्य क्रेडिट तिथि' : 'Usual Credit Date (e.g. 5th of month)'}
+                {copy.payment.creditDateLabel}
               </label>
               <input
                 id="pay-credit-date"
                 type="text"
                 className="mb-input"
-                placeholder={lang === 'hi' ? 'जैसे: हर महीने की 10 तारीख' : 'e.g. 5th – 10th of month'}
+                placeholder={copy.payment.creditDatePlaceholder}
                 value={input.usualCreditDate}
                 onChange={(e) => setInput((prev) => ({ ...prev, usualCreditDate: e.target.value }))}
               />
@@ -193,18 +199,12 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
 
             <div className="mb-field-full">
               <label htmlFor="pay-sms" className="mb-label">
-                {lang === 'hi'
-                  ? 'बैंक/डीबीटी एसएमएस या त्रुटि संदेश (संवेदनशील नंबर स्वतः हट जाएंगे)'
-                  : 'Error / Status SMS Text (sensitive IDs are automatically redacted)'}
+                {copy.payment.smsLabel}
               </label>
               <textarea
                 id="pay-sms"
                 className="mb-textarea"
-                placeholder={
-                  lang === 'hi'
-                    ? 'जैसे: DBT payment rejected — Aadhaar inactive on NPCI mapper...'
-                    : 'e.g. DBT credit failed: inactive Aadhaar / NPCI mapper mismatch / account dormant...'
-                }
+                placeholder={copy.payment.smsPlaceholder}
                 value={input.smsErrorText}
                 onChange={(e) => setInput((prev) => ({ ...prev, smsErrorText: e.target.value }))}
               />
@@ -218,11 +218,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
                   setInput((prev) => ({ ...prev, openedNewAccountRecently: e.target.checked }))
                 }
               />
-              <span>
-                {lang === 'hi'
-                  ? 'हाल ही में दूसरा बैंक खाता खुलवाया या e-KYC किया'
-                  : 'Opened a new bank account or did e-KYC recently'}
-              </span>
+              <span>{copy.payment.newAcctCheck}</span>
             </label>
 
             <label className="mb-check-row">
@@ -233,11 +229,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
                   setInput((prev) => ({ ...prev, isAccountDormantOrNew: e.target.checked }))
                 }
               />
-              <span>
-                {lang === 'hi'
-                  ? 'खाता निष्क्रिय / re-KYC लंबित है'
-                  : 'Account may be dormant or missing re-KYC'}
-              </span>
+              <span>{copy.payment.dormantCheck}</span>
             </label>
           </div>
 
@@ -276,8 +268,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
                       : 'good'
                 }`}
               >
-                {lang === 'hi' ? 'जोखिम स्तर: ' : 'Risk: '}
-                {result.riskLevel.toUpperCase()}
+                {copy.payment.riskPrefix} {riskLabel(result.riskLevel)}
               </span>
               {result.hadSensitiveRedacted && (
                 <span className="mb-tag neutral">{copy.scam.redactedNotice}</span>
@@ -285,10 +276,14 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
             </div>
 
             <div className="mb-btn-group">
-              <button type="button" className="mb-btn mb-btn-ghost" onClick={handleListen}>
-                {speaking ? <Square size={12} aria-hidden="true" /> : <Volume2 size={13} aria-hidden="true" />}
-                <span>{speaking ? copy.stop : copy.listen}</span>
-              </button>
+              <SpeakButton
+                id="payment-result"
+                text={resultSpeech}
+                lang={lang}
+                listenLabel={copy.voice.listen}
+                stopLabel={copy.voice.stop}
+                noVoiceLabel={copy.voice.noVoice}
+              />
               <button type="button" className="mb-btn mb-btn-primary" onClick={handleDownloadCard}>
                 <Download size={14} aria-hidden="true" />
                 <span>{copy.payment.downloadCardBtn}</span>
@@ -354,12 +349,12 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
                           : 'good'
                     }`}
                   >
-                    {item.riskLevel.toUpperCase()}
+                    {riskLabel(item.riskLevel)}
                   </span>
                 </div>
                 <div className="mb-meta" style={{ marginTop: 4 }}>
                   {new Date(item.createdAt).toLocaleString()} · ₹{item.expectedAmount} ·{' '}
-                  {item.monthsReceived} received / {item.monthsMissed} missed
+                  {item.monthsReceived} / {item.monthsMissed} {copy.payment.historyMeta}
                 </div>
               </div>
             ))}

@@ -6,9 +6,9 @@ interface CoinLoaderProps {
 
 const SIZE_MAP: Record<NonNullable<CoinLoaderProps['size']>, number> = {
   xs: 18,
-  sm: 26,
-  md: 48,
-  lg: 74,
+  sm: 30,
+  md: 54,
+  lg: 78,
 };
 
 /**
