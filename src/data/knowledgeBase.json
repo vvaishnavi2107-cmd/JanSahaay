@@ -1,0 +1,74 @@
+[
+  {
+    "id": "npci_mapper",
+    "keywords": ["npci", "mapper", "dbt", "seeding", "seed", "not credited", "bank linked", "aadhaar link", "एनपीसीआई", "सीडिंग", "डीबीटी"],
+    "questionEn": "What is the difference between Aadhaar linking (CBS) and NPCI DBT mapping?",
+    "answerEn": "Linking your ID inside the bank's CBS system only updates your KYC. For government DBT money to reach you, your bank must ALSO map your account on the NPCI mapper as your active DBT account. Ask your branch for the 'Annexure-I Aadhaar Seeding / DBT Consent Form'.",
+    "questionHi": "बैंक में आधार लिंक (सीबीएस) और एनपीसीआई डीबीटी मैपिंग में क्या अंतर है?",
+    "answerHi": "बैंक के सीबीएस सिस्टम में लिंक करना केवल केवाईसी अपडेट है। सरकारी डीबीटी पैसा प्राप्त करने के लिए बैंक द्वारा आपका खाता एनपीसीआई मैपर पर सक्रिय डीबीटी खाते के रूप में दर्ज होना जरूरी है। अपनी शाखा से 'Annexure-I डीबीटी सहमति फॉर्म' मांगें।"
+  },
+  {
+    "id": "last_seeded_overwrite",
+    "keywords": ["another account", "new account", "wrong bank", "overwrite", "shifted", "different bank", "last seeded", "दूसरा खाता", "नया खाता", "गलत बैंक"],
+    "questionEn": "Why did my scheme money go to a different bank account?",
+    "answerEn": "NPCI DBT always sends money to the MOST RECENTLY seeded bank account ('last-seeded rule'). If you opened a new savings account or completed e-KYC at another bank recently, that bank may have replaced your earlier DBT destination automatically.",
+    "questionHi": "मेरी योजना का पैसा दूसरे बैंक खाते में क्यों चला गया?",
+    "answerHi": "एनपीसीआई डीबीटी नियम के अनुसार पैसा हमेशा सबसे हाल ही में सीड किए गए बैंक खाते में जाता है। यदि आपने हाल में कोई नया खाता खुलवाया या ई-केवाईसी कराई, तो पुराना डीबीटी खाता अपने आप बदल सकता है।"
+  },
+  {
+    "id": "payment_stuck",
+    "keywords": ["pending", "stuck", "missed", "delayed", "rejected", "error", "hold", "not received", "रुक गया", "पैसे नहीं आए", "किश्त"],
+    "questionEn": "My DBT payment is missed or shows rejected. What steps should I take?",
+    "answerEn": "Follow the 3-step ladder: (1) Visit your home bank branch with passbook and submit the Annexure-I DBT Mapping form (do not share OTPs with strangers). (2) If unresolved after 7 working days, escalate in writing to the Bank Nodal Officer or CPGRAMS/state grievance portal. (3) If someone asks for money or OTP to 'release' DBT, hang up and call 1930.",
+    "questionHi": "मेरा डीबीटी भुगतान रुक गया है या अस्वीकार दिख रहा है, मैं क्या करूं?",
+    "answerHi": "तीन कदम अपनाएं: (1) पासबुक के साथ बैंक शाखा में जाकर Annexure-I डीबीटी मैपिंग फॉर्म जमा करें। (2) 7 कार्यदिवसों में समाधान न हो तो बैंक नोडल अधिकारी या सरकारी शिकायत पोर्टल पर लिखित शिकायत दर्ज करें। (3) यदि कोई पैसे निकालने के लिए ओटीपी या शुल्क मांगे तो तुरंत कॉल काटकर 1930 पर रिपोर्ट करें।"
+  },
+  {
+    "id": "annexure_1",
+    "keywords": ["annexure", "form", "branch", "csc", "bank officer", "फॉर्म", "शाखा"],
+    "questionEn": "What is Annexure-I and do I need to pay for it?",
+    "answerEn": "Annexure-I is the official NPCI consent form for Aadhaar-based DBT seeding or switching your primary DBT bank account. It is completely free at every bank branch. Always collect a stamped acknowledgement receipt.",
+    "questionHi": "Annexure-I फॉर्म क्या है और क्या इसका कोई शुल्क लगता है?",
+    "answerHi": "Annexure-I आपके बैंक खाते में डीबीटी सीडिंग चालू करने या बैंक बदलने का आधिकारिक सहमति फॉर्म है। यह हर बैंक शाखा में बिल्कुल निःशुल्क मिलता है। जमा करने के बाद मुहर लगी पावती जरूर लें।"
+  },
+  {
+    "id": "kyc_scam",
+    "keywords": ["kyc", "suspended", "blocked", "sms link", "update kyc", "expire", "केवाईसी", "बंद", "ब्लॉक", "लिंक"],
+    "questionEn": "I got an SMS saying my bank or DBT will stop unless I click a KYC link. Is it real?",
+    "answerEn": "No. Banks and government portals never threaten instant account blocking through random SMS/WhatsApp links, .xyz/.top domains, or .apk files. Check inside the Scam Shield tab before acting, and confirm directly at your branch.",
+    "questionHi": "मुझे एसएमएस मिला कि केवाईसी लिंक न खोलने पर खाता बंद हो जाएगा। क्या यह असली है?",
+    "answerHi": "नहीं। बैंक या सरकारी विभाग कभी भी साधारण एसएमएस/व्हाट्सएप लिंक या .apk फाइल से केवाईसी अपडेट करने को नहीं कहते। कार्रवाई से पहले स्कैम शील्ड में जांचें और सीधे अपनी बैंक शाखा से पुष्टि करें।"
+  },
+  {
+    "id": "upi_collect",
+    "keywords": ["upi", "collect", "qr", "receive money", "pin to receive", "refund", "यूपीआई", "क्यूआर", "पिन"],
+    "questionEn": "Do I ever need to enter my UPI PIN to receive a government subsidy or refund?",
+    "answerEn": "Never. Your UPI PIN is ONLY for sending money out of your account. Entering a PIN or scanning a QR code to 'receive' a DBT refund or scholarship will immediately deduct money from your account.",
+    "questionHi": "क्या सरकारी सब्सिडी या रिफंड पाने के लिए यूपीआई पिन डालना पड़ता है?",
+    "answerHi": "कभी नहीं। यूपीआई पिन केवल पैसे भेजने के लिए होता है। सब्सिडी या रिफंड पाने के नाम पर पिन डालने या क्यूआर स्कैन करने से आपके खाते से पैसे कट जाएंगे।"
+  },
+  {
+    "id": "pension_scam",
+    "keywords": ["pension", "life certificate", "jeevan pramaan", "ppo", "elderly", "पेंशन", "जीवन प्रमाण"],
+    "questionEn": "How do pensioners safely submit their annual Life Certificate?",
+    "answerEn": "Submit Jeevan Pramaan only at your bank branch, Post Office, CSC, or official Jeevan Pramaan app. Ignore phone calls claiming your pension PPO is cancelled unless you share an OTP or pay a verification fee.",
+    "questionHi": "पेंशनर अपना वार्षिक जीवन प्रमाण पत्र सुरक्षित तरीके से कैसे जमा करें?",
+    "answerHi": "जीवन प्रमाण पत्र केवल बैंक शाखा, डाकघर, सीएससी या आधिकारिक जीवन प्रमाण ऐप से जमा करें। ओटीपी या शुल्क मांगने वाले किसी भी कॉल को तुरंत अस्वीकार करें।"
+  },
+  {
+    "id": "helpline_1930",
+    "keywords": ["1930", "fraud", "scammed", "stolen", "report", "cyber", "complaint", "धोखा", "ठगी", "शिकायत"],
+    "questionEn": "What should I do if I already shared an OTP or clicked a scam link?",
+    "answerEn": "Act within the golden hour: (1) Call the National Cyber Crime Helpline 1930 immediately or file at cybercrime.gov.in. (2) Ask your bank's official helpline to freeze debit/UPI. (3) Uninstall any unknown .apk app immediately.",
+    "questionHi": "यदि मैंने गलती से ओटीपी बता दिया या फर्जी लिंक पर क्लिक कर दिया तो क्या करूं?",
+    "answerHi": "तुरंत कार्रवाई करें: (1) राष्ट्रीय साइबर अपराध हेल्पलाइन 1930 पर कॉल करें या cybercrime.gov.in पर शिकायत दर्ज करें। (2) बैंक से यूपीआई/डेबिट तुरंत फ्रीज कराएं। (3) किसी भी अनजान .apk ऐप को तुरंत हटाएं।"
+  },
+  {
+    "id": "privacy_lock",
+    "keywords": ["safe", "offline", "data", "vault", "lock", "aadhaar", "pan", "password", "सुरक्षित", "ऑफलाइन", "लॉक", "आधार", "पैन"],
+    "questionEn": "Does MyBenefits send my profile or messages to any server?",
+    "answerEn": "No. MyBenefits runs 100% offline inside your browser using local IndexedDB storage and a SHA-256 hashed 6-digit access code. It never asks for Aadhaar, PAN, bank account numbers, IFSC, OTPs, PINs, or CVVs.",
+    "questionHi": "क्या माईबेनिफिट्स मेरी जानकारी किसी सर्वर पर भेजता है?",
+    "answerHi": "नहीं। माईबेनिफिट्स पूरी तरह आपके ब्राउज़र में ऑफलाइन चलता है और सारा डेटा केवल आपके डिवाइस के लोकल डेटाबेस में सुरक्षित रहता है। यह कभी भी आधार, पैन, बैंक खाता, आईएफएससी, ओटीपी या पिन नहीं मांगता।"
+  }
+]
