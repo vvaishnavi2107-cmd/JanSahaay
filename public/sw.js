@@ -1,10 +1,27 @@
-const CACHE_NAME = 'my-benefits-offline-v2';
+const CACHE_NAME = 'my-benefits-offline-v3';
 const PRECACHE_URLS = ['/', '/index.html', '/splash-hands.png'];
+const DEV_PATH_PREFIXES = ['/@', '/src/', '/node_modules/'];
+const FRESH_PATHS = new Set(['/', '/index.html', '/splash-hands.png', '/manifest.json']);
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS))
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          PRECACHE_URLS.map((url) =>
+            fetch(url, {cache: 'no-cache'})
+              .then((res) => {
+                if (res && res.status === 200 && res.type === 'basic') {
+                  return cache.put(url, res);
+                }
+                return undefined;
+              })
+              .catch(() => undefined)
+          )
+        )
+      )
   );
 });
 
@@ -13,63 +30,41 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key !== CACHE_NAME)
-            .map((key) => caches.delete(key))
-        )
+        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
       )
       .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
-  const { request } = event;
+  const {request} = event;
 
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname === '/sw.js') return;
+  if (DEV_PATH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return;
 
-  let resolveBackground;
-  const backgroundTask = new Promise((resolve) => {
-    resolveBackground = resolve;
-  });
-  event.waitUntil(backgroundTask);
-
+  // Network-first so fresh builds and replaced artwork appear immediately when online,
+  // falling back cleanly to the offline cache when disconnected.
   event.respondWith(
-    caches
-      .open(CACHE_NAME)
-      .then(async (cache) => {
-        const cached = await cache.match(request);
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const fetchInit =
+        request.mode === 'navigate' || FRESH_PATHS.has(url.pathname)
+          ? {cache: 'no-cache'}
+          : undefined;
 
-        const networkPromise = fetch(request)
-          .then((response) => {
-            // Only cache full 200 OK basic responses (avoids TypeError on 206 audio range requests)
-            if (response && response.status === 200 && response.type === 'basic') {
-              return cache
-                .put(request, response.clone())
-                .catch(() => {})
-                .then(() => response);
-            }
-            return response;
-          })
-          .catch(() => null);
-
-        // Cache-first with background stale-while-revalidate refresh
-        if (cached) {
-          networkPromise.finally(resolveBackground);
-          return cached;
+      try {
+        const networkResponse = await fetch(request, fetchInit);
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+          cache.put(request, networkResponse.clone()).catch(() => {});
         }
+        return networkResponse;
+      } catch {
+        const cached = await cache.match(request, {ignoreSearch: true});
+        if (cached) return cached;
 
-        const networkResponse = await networkPromise;
-        resolveBackground();
-        if (networkResponse) {
-          return networkResponse;
-        }
-
-        // Offline fallback for page navigations
         if (request.mode === 'navigate') {
           return (
             (await cache.match('/index.html')) ||
@@ -79,10 +74,7 @@ self.addEventListener('fetch', (event) => {
         }
 
         return Response.error();
-      })
-      .catch(() => {
-        resolveBackground();
-        return Response.error();
-      })
+      }
+    })
   );
 });
