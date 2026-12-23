@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-benefits-offline-v3';
+const CACHE_NAME = 'my-benefits-offline-v4';
 const PRECACHE_URLS = ['/', '/index.html', '/splash-hands.png'];
 const DEV_PATH_PREFIXES = ['/@', '/src/', '/node_modules/'];
 const FRESH_PATHS = new Set(['/', '/index.html', '/splash-hands.png', '/manifest.json']);
@@ -6,33 +6,41 @@ const FRESH_PATHS = new Set(['/', '/index.html', '/splash-hands.png', '/manifest
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) =>
-        Promise.all(
-          PRECACHE_URLS.map((url) =>
-            fetch(url, {cache: 'no-cache'})
-              .then((res) => {
-                if (res && res.status === 200 && res.type === 'basic') {
-                  return cache.put(url, res);
-                }
-                return undefined;
-              })
-              .catch(() => undefined)
-          )
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        PRECACHE_URLS.map((url) =>
+          fetch(url, {cache: 'no-store'})
+            .then((res) => {
+              if (res && res.status === 200 && res.type === 'basic') {
+                return cache.put(url, res);
+              }
+              return undefined;
+            })
+            .catch(() => undefined)
         )
       )
+    )
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))
-      )
-      .then(() => self.clients.claim())
+    (async () => {
+      const keys = await caches.keys();
+      const oldKeys = keys.filter((key) => key !== CACHE_NAME);
+      await Promise.all(oldKeys.map((key) => caches.delete(key)));
+      await self.clients.claim();
+
+      // Rescue tabs that were stuck on an older cache-first service worker by reloading once.
+      if (oldKeys.length > 0) {
+        const clients = await self.clients.matchAll({type: 'window'});
+        await Promise.all(
+          clients.map((client) =>
+            'navigate' in client ? client.navigate(client.url).catch(() => undefined) : undefined
+          )
+        );
+      }
+    })()
   );
 });
 
@@ -46,23 +54,24 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/sw.js') return;
   if (DEV_PATH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return;
 
-  // Network-first so fresh builds and replaced artwork appear immediately when online,
-  // falling back cleanly to the offline cache when disconnected.
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const fetchInit =
         request.mode === 'navigate' || FRESH_PATHS.has(url.pathname)
-          ? {cache: 'no-cache'}
+          ? {cache: 'no-store'}
           : undefined;
 
       try {
         const networkResponse = await fetch(request, fetchInit);
         if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-          cache.put(request, networkResponse.clone()).catch(() => {});
+          const cacheKey = FRESH_PATHS.has(url.pathname) ? url.pathname : request;
+          cache.put(cacheKey, networkResponse.clone()).catch(() => {});
         }
         return networkResponse;
       } catch {
-        const cached = await cache.match(request, {ignoreSearch: true});
+        const cached =
+          (await cache.match(request, {ignoreSearch: true})) ||
+          (await cache.match(url.pathname));
         if (cached) return cached;
 
         if (request.mode === 'navigate') {

@@ -1,11 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Globe } from 'lucide-react';
 import type { AppCopy } from '../i18n';
-import {
-  SPLASH_TIMELINE,
-  getSplashPhase,
-  type SplashPhase,
-} from '../engine/splashConfig';
+import { SPLASH_TIMELINE } from '../engine/splashConfig';
 import { CoinLoader } from './CoinLoader';
 
 interface SplashScreenProps {
@@ -15,46 +11,41 @@ interface SplashScreenProps {
   onSkip: () => void;
 }
 
+type SplashStage = 'opening' | 'reveal';
+
+const OPENING_BEAT_MS = 2200;
+
 export function SplashScreen({
   copy,
   onEnter,
   onOpenLanguagePicker,
   onSkip,
 }: SplashScreenProps) {
-  const [phase, setPhase] = useState<SplashPhase>(() => {
-    if (typeof window === 'undefined') return 'enter';
+  const [stage, setStage] = useState<SplashStage>(() => {
+    if (typeof window === 'undefined') return 'opening';
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    return reduced ? 'ready' : 'enter';
+    return reduced ? 'reveal' : 'opening';
   });
   const [unlocking, setUnlocking] = useState(false);
   const [unlockTarget, setUnlockTarget] = useState<'app' | 'lang' | null>(null);
-  const timerRef = useRef<number | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (motionQuery.matches) {
-      setPhase('ready');
+    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (motionQuery?.matches) {
+      setStage('reveal');
       return;
     }
 
-    const start = performance.now();
-    const timeouts: number[] = [];
-
-    const scheduleAt = (targetMs: number) => {
-      const id = window.setTimeout(() => {
-        setPhase(getSplashPhase(targetMs, false));
-      }, Math.max(0, targetMs - (performance.now() - start)));
-      timeouts.push(id);
-    };
-
-    scheduleAt(SPLASH_TIMELINE.threadsStartMs);
-    scheduleAt(SPLASH_TIMELINE.meetStartMs);
-    scheduleAt(SPLASH_TIMELINE.revealStartMs);
-    scheduleAt(SPLASH_TIMELINE.revealEndMs);
+    const revealTimer = window.setTimeout(() => {
+      setStage('reveal');
+    }, OPENING_BEAT_MS);
 
     return () => {
-      timeouts.forEach((id) => window.clearTimeout(id));
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      window.clearTimeout(revealTimer);
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
     };
   }, []);
 
@@ -62,25 +53,24 @@ export function SplashScreen({
     if (unlocking) return;
     setUnlocking(true);
     setUnlockTarget(target);
-    timerRef.current = window.setTimeout(() => {
+    transitionTimerRef.current = window.setTimeout(() => {
       if (target === 'lang') onOpenLanguagePicker();
       else onEnter();
     }, SPLASH_TIMELINE.enterTransitionMs);
   };
 
-  const showRevealCard = phase === 'ready';
-  const showSkip = phase !== 'ready' && !unlocking;
+  const isRevealed = stage === 'reveal';
 
   return (
     <div
-      className={`splash-root phase-${phase}`}
+      className={`splash-root stage-${stage}`}
       data-testid="splash-screen"
-      data-phase={phase}
+      data-stage={stage}
       role="region"
       aria-label="my_benefits opening animation"
     >
-      {/* Subtle Top-Right Skip Control */}
-      {showSkip && (
+      {/* Subtle Top-Right Skip Control during the opening beat */}
+      {!isRevealed && !unlocking && (
         <button
           type="button"
           className="splash-skip-btn"
@@ -92,12 +82,12 @@ export function SplashScreen({
         </button>
       )}
 
-      {/* Full-Bleed Wireframe Hands + Shield Coin Artwork & Pulsing Golden Aura */}
+      {/* Full-Screen Artwork + Pulsing Golden Aura */}
       <div className="splash-stage" aria-hidden="true">
-        <div className="splash-aura" />
-        <div className={`splash-artwork-layer ${showRevealCard ? 'is-watermark' : ''}`}>
+        <div className={`splash-aura ${isRevealed ? 'is-dimmed' : ''}`} />
+        <div className={`splash-artwork-layer ${isRevealed ? 'is-dimmed' : ''}`}>
           <img
-            src="/splash-hands.png"
+            src="/splash-hands.png?v=4"
             alt=""
             className="splash-artwork"
             decoding="async"
@@ -108,8 +98,21 @@ export function SplashScreen({
         <div className="splash-vignette" />
       </div>
 
-      {/* Reveal Overlay: Brand Wordmark + Offline Entry Card over the 0.18 Watermark */}
-      <div className={`splash-reveal ${showRevealCard ? 'visible' : ''}`}>
+      {/* Stage 1 (0.0s – 2.2s): Centered Spinning 3D Golden Coin over Artwork */}
+      <div
+        className={`splash-opening-coin ${isRevealed ? 'is-hidden' : ''}`}
+        aria-hidden={isRevealed}
+        data-testid="splash-opening-coin"
+      >
+        <CoinLoader size="lg" label="Loading my_benefits" />
+      </div>
+
+      {/* Stage 2 (2.2s+): Brand Lockup (with 3D coin) + Entry Card over 0.28 Dimmed Artwork */}
+      <div
+        className={`splash-reveal ${isRevealed ? 'visible' : ''}`}
+        aria-hidden={!isRevealed}
+        data-testid="splash-reveal-card"
+      >
         <div className="splash-brand-lockup">
           <CoinLoader size="md" label={copy.brand} />
           <h1 className="splash-brand-wordmark">{copy.brand}</h1>
@@ -132,7 +135,7 @@ export function SplashScreen({
               type="button"
               className="splash-btn-gold"
               onClick={() => handleEnterClick('app')}
-              disabled={unlocking}
+              disabled={unlocking || !isRevealed}
             >
               {unlocking && unlockTarget === 'app' ? (
                 <>
@@ -151,7 +154,7 @@ export function SplashScreen({
               type="button"
               className="splash-btn-outline"
               onClick={() => handleEnterClick('lang')}
-              disabled={unlocking}
+              disabled={unlocking || !isRevealed}
             >
               {unlocking && unlockTarget === 'lang' ? (
                 <>

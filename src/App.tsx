@@ -24,7 +24,6 @@ import {
 } from './db';
 import { getLangMeta, type LangCode } from './data/langMeta';
 import { UI_COPY, getCopy } from './i18n';
-import { shouldSkipSplashByUrl } from './engine/splashConfig';
 import { LANG_STORAGE_KEY, THEME_STORAGE_KEY } from './engine/vaultAuth';
 import {
   getStoredState,
@@ -70,9 +69,7 @@ function getInitialState(): string {
 }
 
 export function App() {
-  const [showSplash, setShowSplash] = useState<boolean>(
-    () => !shouldSkipSplashByUrl(typeof window !== 'undefined' ? window.location.search : '')
-  );
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   const [locationGateDone, setLocationGateDone] = useState<boolean>(() =>
     hasCompletedLocationGate()
   );
