@@ -13,6 +13,7 @@ interface ScamShieldTabProps {
   lang: LangCode;
   history: ScamScanRecord[];
   onSaveScan: (record: Omit<ScamScanRecord, 'id'>) => Promise<void>;
+  isGuest?: boolean;
 }
 
 const SCAM_PRESETS: Array<{ id: keyof AppCopy['scam']['presetLabels']; text: string }> = [
@@ -38,7 +39,7 @@ const SCAM_PRESETS: Array<{ id: keyof AppCopy['scam']['presetLabels']; text: str
   },
 ];
 
-export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTabProps) {
+export function ScamShieldTab({ copy, lang, history, onSaveScan, isGuest = false }: ScamShieldTabProps) {
   const [message, setMessage] = useState('');
   const [scanning, setScanning] = useState(false);
   const [result, setResult] = useState<ExtendedScamResult | null>(null);
@@ -54,14 +55,16 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
       async () => {
         const out = runScamShieldScan(message);
         setResult(out);
-        await onSaveScan({
-          createdAt: new Date().toISOString(),
-          redactedPreview: out.redactedPreview,
-          riskScore: out.riskScore,
-          verdict: out.verdict,
-          scamCategories: out.categories.map((c) => c.label),
-          hadSensitiveRedacted: out.hadSensitiveRedacted,
-        });
+        if (!isGuest) {
+          await onSaveScan({
+            createdAt: new Date().toISOString(),
+            redactedPreview: out.redactedPreview,
+            riskScore: out.riskScore,
+            verdict: out.verdict,
+            scamCategories: out.categories.map((c) => c.label),
+            hadSensitiveRedacted: out.hadSensitiveRedacted,
+          });
+        }
         setScanning(false);
       },
       reduced ? 0 : 620
@@ -230,7 +233,9 @@ export function ScamShieldTab({ copy, lang, history, onSaveScan }: ScamShieldTab
 
       <GlassCard>
         <h3>{copy.scam.historyTitle}</h3>
-        {history.length === 0 ? (
+        {isGuest ? (
+          <p className="mb-sub">{copy.vaultRecovery?.guestLockedBody ?? copy.scam.noHistory}</p>
+        ) : history.length === 0 ? (
           <p className="mb-sub">{copy.scam.noHistory}</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 12 }}>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { ExternalLink, RefreshCw, ShieldCheck } from 'lucide-react';
 import type { UserProfile } from '../db';
 import type { LangCode } from '../data/langMeta';
 import schemesData from '../data/schemes.json';
@@ -188,8 +188,45 @@ export function SchemesTab({ copy, lang, profile }: SchemesTabProps) {
                         <strong style={{ color: 'var(--accent2)' }}>{copy.schemes.where}:</strong>{' '}
                         <span>{meta.plan.where}</span>
                       </div>
+
+                      {meta.applySteps && meta.applySteps.length > 0 && (
+                        <div className="mb-apply-steps-wrap">
+                          <div className="mb-label" style={{ marginBottom: 6 }}>
+                            {copy.portalUi?.howToApplyHeading ?? 'How to Apply (3 Steps)'}
+                          </div>
+                          <ol className="mb-apply-steps">
+                            {meta.applySteps.map((step, sIdx) => (
+                              <li key={sIdx}>{step}</li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
                     </div>
                   </details>
+
+                  {/* Official Government Portal Action */}
+                  <div className="mb-apply-block">
+                    <div className="mb-apply-row">
+                      <a
+                        href={scheme.officialUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mb-btn mb-apply-btn"
+                        aria-label={`${copy.portalUi?.applyOfficialBtn ?? 'Apply on Official Site'}: ${scheme.officialPortalLabel}`}
+                      >
+                        <span>{copy.portalUi?.applyOfficialBtn ?? 'Apply on Official Site ↗'}</span>
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </a>
+                      <span className="mb-gov-badge" title={scheme.officialPortalLabel}>
+                        <ShieldCheck size={12} aria-hidden="true" />
+                        <span>{copy.portalUi?.govVerifiedBadge ?? '.gov.in verified'}</span>
+                      </span>
+                    </div>
+                    <p className="mb-apply-warn">
+                      {copy.portalUi?.applyWarning ??
+                        'Opens official government site in a new tab. Never share OTP or PIN with anyone.'}
+                    </p>
+                  </div>
                 </div>
               </GlassCard>
             );

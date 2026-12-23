@@ -8,6 +8,9 @@ export interface LocalizedSchemeContent {
   whoFor: string;
   risks: string[];
   plan: { when: string; how: string; where: string };
+  officialUrl?: string;
+  officialPortalLabel?: string;
+  applySteps?: string[];
 }
 
 type SchemeDict = Record<string, LocalizedSchemeContent>;
@@ -481,16 +484,23 @@ export const SCHEME_META_KN: SchemeDict = {
 };
 
 export function getLocalizedScheme(scheme: SchemeEntry, lang: LangCode): LocalizedSchemeContent {
-  if (lang === 'hi' && SCHEME_META_HI[scheme.id]) return SCHEME_META_HI[scheme.id];
-  if (lang === 'kn' && SCHEME_META_KN[scheme.id]) return SCHEME_META_KN[scheme.id];
-  return (
-    SCHEME_META_EN[scheme.id] ?? {
-      name: scheme.name,
-      authority: scheme.authority,
-      benefitBadge: 'DBT Benefit',
-      whoFor: scheme.benefit,
-      risks: scheme.risks,
-      plan: scheme.plan,
-    }
-  );
+  const base =
+    lang === 'hi' && SCHEME_META_HI[scheme.id]
+      ? SCHEME_META_HI[scheme.id]
+      : lang === 'kn' && SCHEME_META_KN[scheme.id]
+        ? SCHEME_META_KN[scheme.id]
+        : (SCHEME_META_EN[scheme.id] ?? {
+            name: scheme.name,
+            authority: scheme.authority,
+            benefitBadge: 'DBT Benefit',
+            whoFor: scheme.benefit,
+            risks: scheme.risks,
+            plan: scheme.plan,
+          });
+  return {
+    ...base,
+    officialUrl: scheme.officialUrl,
+    officialPortalLabel: scheme.officialPortalLabel,
+    applySteps: scheme.applySteps,
+  };
 }

@@ -18,6 +18,7 @@ interface ProfileTabProps {
   copy: AppCopy;
   lang: LangCode;
   profile: UserProfile | null;
+  defaultState?: string;
   onSaveProfile: (data: Omit<UserProfile, 'id' | 'updatedAt'>) => Promise<void>;
 }
 
@@ -40,7 +41,7 @@ const DEFAULT_FORM: Omit<UserProfile, 'id' | 'updatedAt'> = {
   bankAccountAge: '6m_to_2y',
 };
 
-export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabProps) {
+export function ProfileTab({ copy, lang, profile, defaultState, onSaveProfile }: ProfileTabProps) {
   const [form, setForm] = useState<Omit<UserProfile, 'id' | 'updatedAt'>>(() =>
     profile
       ? {
@@ -61,7 +62,13 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
           npciSeededStatus: profile.npciSeededStatus,
           bankAccountAge: profile.bankAccountAge,
         }
-      : DEFAULT_FORM
+      : {
+          ...DEFAULT_FORM,
+          state:
+            defaultState && INDIAN_STATES_UTS.includes(defaultState)
+              ? defaultState
+              : DEFAULT_FORM.state,
+        }
   );
   const [showDetails, setShowDetails] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -70,7 +77,12 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
   const [sensitiveNote, setSensitiveNote] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!profile) return;
+    if (!profile) {
+      if (defaultState && INDIAN_STATES_UTS.includes(defaultState)) {
+        setForm((prev) => ({ ...prev, state: defaultState }));
+      }
+      return;
+    }
     setForm({
       fullName: profile.fullName,
       dob: profile.dob,
@@ -89,7 +101,7 @@ export function ProfileTab({ copy, lang, profile, onSaveProfile }: ProfileTabPro
       npciSeededStatus: profile.npciSeededStatus,
       bankAccountAge: profile.bankAccountAge,
     });
-  }, [profile]);
+  }, [profile, defaultState]);
 
   const age = calculateAgeFromDob(form.dob);
 

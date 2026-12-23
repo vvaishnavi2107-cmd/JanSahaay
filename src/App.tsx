@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Eye,
   FileText,
   Globe,
   Lock,
@@ -25,8 +26,15 @@ import { getLangMeta, type LangCode } from './data/langMeta';
 import { UI_COPY, getCopy } from './i18n';
 import { shouldSkipSplashByUrl } from './engine/splashConfig';
 import { LANG_STORAGE_KEY, THEME_STORAGE_KEY } from './engine/vaultAuth';
+import {
+  getStoredState,
+  hasCompletedLocationGate,
+  markLocationGateDone,
+  storeState,
+} from './utils/locationMatch';
 import { ChatbotTab } from './components/ChatbotTab';
 import { CoinLoader } from './components/CoinLoader';
+import { GlassCard } from './components/GlassCard';
 import { LanguageGate } from './components/LanguageGate';
 import { LocalVaultLock } from './components/LocalVaultLock';
 import { PaymentTab } from './components/PaymentTab';
@@ -57,14 +65,23 @@ function getInitialLang(): LangCode {
   return 'en';
 }
 
+function getInitialState(): string {
+  return getStoredState() || 'Karnataka';
+}
+
 export function App() {
   const [showSplash, setShowSplash] = useState<boolean>(
     () => !shouldSkipSplashByUrl(typeof window !== 'undefined' ? window.location.search : '')
   );
+  const [locationGateDone, setLocationGateDone] = useState<boolean>(() =>
+    hasCompletedLocationGate()
+  );
   const [unlocked, setUnlocked] = useState<boolean>(false);
+  const [isGuest, setIsGuest] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<TabId>('profile');
   const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
   const [lang, setLang] = useState<LangCode>(getInitialLang);
+  const [selectedState, setSelectedState] = useState<string>(getInitialState);
   const [langGateOpen, setLangGateOpen] = useState(false);
   const [langGateInitialStep, setLangGateInitialStep] = useState<'permission' | 'manual'>('manual');
 
@@ -74,6 +91,7 @@ export function App() {
 
   const copy = getCopy(lang);
   const langMeta = getLangMeta(lang);
+  const workspaceOpen = unlocked || isGuest;
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -103,20 +121,25 @@ export function App() {
       setProfile(p);
       setPaymentHistory(pays);
       setScamHistory(scans);
+      if (p?.state) {
+        setSelectedState(p.state);
+      }
     } catch {
       // Keep running even if IndexedDB is restricted in a private context
     }
   }, []);
 
   useEffect(() => {
-    if (unlocked) {
+    if (unlocked && !isGuest) {
       void loadLocalVault();
     }
-  }, [unlocked, loadLocalVault]);
+  }, [unlocked, isGuest, loadLocalVault]);
 
   const handleSaveProfile = async (data: Omit<UserProfile, 'id' | 'updatedAt'>) => {
     const saved = await saveProfile(data);
     setProfile(saved);
+    setSelectedState(saved.state);
+    storeState(saved.state);
   };
 
   const handleSavePaymentCheck = async (record: Omit<PaymentCheckRecord, 'id'>) => {
@@ -126,6 +149,7 @@ export function App() {
   };
 
   const handleSaveScamScan = async (record: Omit<ScamScanRecord, 'id'>) => {
+    if (isGuest) return;
     await addScamScan(record);
     const updated = await getScamScans();
     setScamHistory(updated);
@@ -133,7 +157,23 @@ export function App() {
 
   const handleLock = () => {
     setUnlocked(false);
+    setIsGuest(false);
     setActiveTab('profile');
+  };
+
+  const handleUnlocked = () => {
+    setIsGuest(false);
+    setUnlocked(true);
+    setActiveTab('profile');
+  };
+
+  const handleEnterGuest = () => {
+    setUnlocked(false);
+    setIsGuest(true);
+    setProfile(null);
+    setPaymentHistory([]);
+    setScamHistory([]);
+    setActiveTab('schemes');
   };
 
   const handleOpenLangPicker = (initialStep: 'permission' | 'manual' = 'manual') => {
@@ -141,14 +181,24 @@ export function App() {
     setLangGateOpen(true);
   };
 
-  const handleSelectLanguage = (code: LangCode) => {
-    setLang(code);
+  const handleConfirmLocation = ({
+    lang: nextLang,
+    state: nextState,
+  }: {
+    lang: LangCode;
+    state: string;
+  }) => {
+    setLang(nextLang);
+    setSelectedState(nextState);
+    storeState(nextState);
+    markLocationGateDone();
+    setLocationGateDone(true);
     setLangGateOpen(false);
   };
 
   const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
 
-  // Render splash exclusively for smooth 60fps animation on low-power devices
+  // Phase 1: Animated Splash Screen
   if (showSplash && !langGateOpen) {
     return (
       <SplashScreen
@@ -163,6 +213,19 @@ export function App() {
     );
   }
 
+  // Phase 2: First-time Offline Location & Language Gate (right after splash)
+  if (!locationGateDone && !langGateOpen) {
+    return (
+      <LanguageGate
+        mode="first-load"
+        initialStep="permission"
+        currentLang={lang}
+        currentState={selectedState}
+        onConfirmSelection={handleConfirmLocation}
+      />
+    );
+  }
+
   return (
     <>
       {langGateOpen && (
@@ -170,15 +233,20 @@ export function App() {
           mode="reopen"
           initialStep={langGateInitialStep}
           currentLang={lang}
-          onSelectLanguage={handleSelectLanguage}
+          currentState={selectedState}
+          onConfirmSelection={handleConfirmLocation}
           onClose={() => setLangGateOpen(false)}
         />
       )}
 
-      {!unlocked ? (
-        <LocalVaultLock copy={copy} onUnlocked={() => setUnlocked(true)} />
+      {!workspaceOpen ? (
+        <LocalVaultLock
+          copy={copy}
+          onUnlocked={handleUnlocked}
+          onEnterGuest={handleEnterGuest}
+        />
       ) : (
-        <div data-testid="app-workspace">
+        <div data-testid="app-workspace" data-mode={isGuest ? 'guest' : 'vault'}>
           <div className="mb-privacy-bar">
             <div className="mb-privacy-inner">
               <Lock size={12} aria-hidden="true" />
@@ -191,7 +259,7 @@ export function App() {
               <button
                 type="button"
                 className="mb-brand"
-                onClick={() => setActiveTab('profile')}
+                onClick={() => setActiveTab(isGuest ? 'schemes' : 'profile')}
               >
                 <span className="mb-brand-coin" aria-hidden="true">
                   <CoinLoader size="sm" label={copy.brand} />
@@ -205,6 +273,7 @@ export function App() {
                   className="mb-btn mb-btn-ghost"
                   onClick={() => handleOpenLangPicker('manual')}
                   aria-label={copy.header.lang}
+                  data-testid="header-lang-btn"
                 >
                   <Globe size={14} aria-hidden="true" />
                   <span>{langMeta.shortTag}</span>
@@ -234,13 +303,35 @@ export function App() {
                   type="button"
                   className="mb-btn mb-btn-ghost"
                   onClick={handleLock}
-                  aria-label={copy.header.lock}
+                  aria-label={isGuest ? copy.vaultRecovery.guestUnlockBtn : copy.header.lock}
+                  data-testid="header-lock-btn"
                 >
                   <Lock size={13} aria-hidden="true" />
-                  <span>{copy.header.lock}</span>
+                  <span>{isGuest ? copy.vaultRecovery.guestUnlockBtn : copy.header.lock}</span>
                 </button>
               </div>
             </header>
+
+            {isGuest && (
+              <div className="mb-guest-banner" role="status" data-testid="guest-mode-banner">
+                <div className="mb-btn-group">
+                  <span className="mb-tag warn">
+                    <Eye size={12} aria-hidden="true" />
+                    <span>{copy.vaultRecovery.guestBadge}</span>
+                  </span>
+                  <span style={{ fontSize: 12 }}>{copy.vaultRecovery.guestBanner}</span>
+                </div>
+                <button
+                  type="button"
+                  className="mb-btn mb-btn-primary"
+                  style={{ minHeight: 34, padding: '0 12px', fontSize: 11.5 }}
+                  onClick={handleLock}
+                >
+                  <Lock size={12} aria-hidden="true" />
+                  <span>{copy.vaultRecovery.guestUnlockBtn}</span>
+                </button>
+              </div>
+            )}
 
             <nav className="mb-tab-bar-wrap" aria-label="Primary navigation">
               <div className="mb-tab-bar" role="tablist">
@@ -251,7 +342,7 @@ export function App() {
                   className={`mb-tab-btn ${activeTab === 'profile' ? 'active' : ''}`}
                   onClick={() => setActiveTab('profile')}
                 >
-                  <User size={14} aria-hidden="true" />
+                  {isGuest ? <Lock size={12} aria-hidden="true" /> : <User size={14} aria-hidden="true" />}
                   <span>{copy.tabs.profile}</span>
                 </button>
 
@@ -273,7 +364,7 @@ export function App() {
                   className={`mb-tab-btn ${activeTab === 'payment' ? 'active' : ''}`}
                   onClick={() => setActiveTab('payment')}
                 >
-                  <Wallet size={14} aria-hidden="true" />
+                  {isGuest ? <Lock size={12} aria-hidden="true" /> : <Wallet size={14} aria-hidden="true" />}
                   <span>{copy.tabs.payment}</span>
                 </button>
 
@@ -309,26 +400,77 @@ export function App() {
 
             <main>
               {activeTab === 'profile' && (
-                <ProfileTab
-                  copy={copy}
-                  lang={lang}
-                  profile={profile}
-                  onSaveProfile={handleSaveProfile}
-                />
+                isGuest ? (
+                  <div className="mb-card-stack">
+                    <GlassCard>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div className="mb-btn-group">
+                          <Lock size={16} style={{ color: 'var(--accent2)' }} aria-hidden="true" />
+                          <h2>{copy.vaultRecovery.guestLockedTitle}</h2>
+                        </div>
+                        <p className="mb-sub" style={{ margin: 0 }}>
+                          {copy.vaultRecovery.guestLockedBody}
+                        </p>
+                        <div className="mb-btn-group" style={{ marginTop: 4 }}>
+                          <button type="button" className="mb-btn mb-btn-primary" onClick={handleLock}>
+                            <Lock size={14} aria-hidden="true" />
+                            <span>{copy.vaultRecovery.guestUnlockBtn}</span>
+                          </button>
+                          <button type="button" className="mb-btn" onClick={() => setActiveTab('schemes')}>
+                            <span>{copy.tabs.schemes}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </GlassCard>
+                  </div>
+                ) : (
+                  <ProfileTab
+                    copy={copy}
+                    lang={lang}
+                    profile={profile}
+                    defaultState={selectedState}
+                    onSaveProfile={handleSaveProfile}
+                  />
+                )
               )}
 
               {activeTab === 'schemes' && (
-                <SchemesTab copy={copy} lang={lang} profile={profile} />
+                <SchemesTab copy={copy} lang={lang} profile={isGuest ? null : profile} />
               )}
 
               {activeTab === 'payment' && (
-                <PaymentTab
-                  copy={copy}
-                  lang={lang}
-                  profile={profile}
-                  history={paymentHistory}
-                  onSaveCheck={handleSavePaymentCheck}
-                />
+                isGuest ? (
+                  <div className="mb-card-stack">
+                    <GlassCard>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div className="mb-btn-group">
+                          <Lock size={16} style={{ color: 'var(--accent2)' }} aria-hidden="true" />
+                          <h2>{copy.vaultRecovery.guestLockedTitle}</h2>
+                        </div>
+                        <p className="mb-sub" style={{ margin: 0 }}>
+                          {copy.vaultRecovery.guestLockedBody}
+                        </p>
+                        <div className="mb-btn-group" style={{ marginTop: 4 }}>
+                          <button type="button" className="mb-btn mb-btn-primary" onClick={handleLock}>
+                            <Lock size={14} aria-hidden="true" />
+                            <span>{copy.vaultRecovery.guestUnlockBtn}</span>
+                          </button>
+                          <button type="button" className="mb-btn" onClick={() => setActiveTab('schemes')}>
+                            <span>{copy.tabs.schemes}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </GlassCard>
+                  </div>
+                ) : (
+                  <PaymentTab
+                    copy={copy}
+                    lang={lang}
+                    profile={profile}
+                    history={paymentHistory}
+                    onSaveCheck={handleSavePaymentCheck}
+                  />
+                )
               )}
 
               {activeTab === 'scam' && (
@@ -337,6 +479,7 @@ export function App() {
                   lang={lang}
                   history={scamHistory}
                   onSaveScan={handleSaveScamScan}
+                  isGuest={isGuest}
                 />
               )}
 

@@ -1,7 +1,13 @@
 import type { LangCode } from './data/langMeta';
+import {
+  LOCATION_AND_VAULT_COPY,
+  type LocationGateCopy,
+  type PortalUiCopy,
+  type VaultRecoveryCopy,
+} from './data/locationAndVaultCopy';
 import { EXTRA_LANG_COPY } from './i18nExtra';
 
-export interface AppCopy {
+export interface BaseAppCopy {
   brand: string;
   tagline: string;
   privacyLine: string;
@@ -212,6 +218,18 @@ export interface AppCopy {
     you: string;
     assistant: string;
   };
+}
+
+export interface AppCopy extends BaseAppCopy {
+  locationGate?: LocationGateCopy;
+  vaultRecovery?: VaultRecoveryCopy;
+  portalUi?: PortalUiCopy;
+}
+
+export interface ResolvedAppCopy extends BaseAppCopy {
+  locationGate: LocationGateCopy;
+  vaultRecovery: VaultRecoveryCopy;
+  portalUi: PortalUiCopy;
 }
 
 export const CORE_LANG_COPY: Pick<Record<LangCode, AppCopy>, 'en' | 'hi' | 'kn' | 'te' | 'ta'> = {
@@ -1059,11 +1077,35 @@ export const CORE_LANG_COPY: Pick<Record<LangCode, AppCopy>, 'en' | 'hi' | 'kn' 
   },
 };
 
-export const UI_COPY: Record<LangCode, AppCopy> = {
+const BASE_UI_COPY: Record<LangCode, AppCopy> = {
   ...CORE_LANG_COPY,
   ...EXTRA_LANG_COPY,
 };
 
-export function getCopy(lang: LangCode): AppCopy {
+function mergeCopy(code: LangCode): ResolvedAppCopy {
+  const base = BASE_UI_COPY[code] ?? BASE_UI_COPY.en;
+  const extra = LOCATION_AND_VAULT_COPY[code] ?? LOCATION_AND_VAULT_COPY.en;
+  return {
+    ...base,
+    locationGate: extra.locationGate,
+    vaultRecovery: extra.vaultRecovery,
+    portalUi: extra.portalUi,
+  };
+}
+
+export const UI_COPY: Record<LangCode, ResolvedAppCopy> = {
+  en: mergeCopy('en'),
+  hi: mergeCopy('hi'),
+  kn: mergeCopy('kn'),
+  te: mergeCopy('te'),
+  ta: mergeCopy('ta'),
+  pa: mergeCopy('pa'),
+  mr: mergeCopy('mr'),
+  ml: mergeCopy('ml'),
+  bn: mergeCopy('bn'),
+  gu: mergeCopy('gu'),
+};
+
+export function getCopy(lang: LangCode): ResolvedAppCopy {
   return UI_COPY[lang] ?? UI_COPY.en;
 }

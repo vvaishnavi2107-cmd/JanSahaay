@@ -1,5 +1,5 @@
-const CACHE_NAME = 'my-benefits-offline-v1';
-const PRECACHE_URLS = ['/', '/index.html'];
+const CACHE_NAME = 'my-benefits-offline-v2';
+const PRECACHE_URLS = ['/', '/index.html', '/splash-hands.png'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

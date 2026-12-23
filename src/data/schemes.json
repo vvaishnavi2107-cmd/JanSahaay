@@ -5,6 +5,13 @@
     "nameHi": "प्रधानमंत्री मातृ वंदना योजना (पीएमएमवीवाई)",
     "authority": "Ministry of Women & Child Development",
     "authorityHi": "महिला एवं बाल विकास मंत्रालय",
+    "officialUrl": "https://pmmvy.wcd.gov.in",
+    "officialPortalLabel": "PMMVY 2.0 Portal",
+    "applySteps": [
+      "Register at your nearest Anganwadi Centre (AWC), government health facility, or online on pmmvy.wcd.gov.in within 150 days of pregnancy being recorded.",
+      "Keep non-sensitive documents ready: Maternal & Child Protection (MCP) card copy, delivery/ANC proof, and bank passbook front page matching your name.",
+      "Save your application reference ID and track instalment status on the PMMVY 2.0 Portal or through your Anganwadi worker."
+    ],
     "targetCategories": ["women_children"],
     "minAge": 18,
     "maxAge": 55,
@@ -40,6 +47,13 @@
     "nameHi": "सुकन्या समृद्धि योजना (एसएसवाई)",
     "authority": "Department of Posts / Ministry of Finance",
     "authorityHi": "डाक विभाग / वित्त मंत्रालय",
+    "officialUrl": "https://www.nsiindia.gov.in",
+    "officialPortalLabel": "NSI Official Portal",
+    "applySteps": [
+      "Review scheme rules on nsiindia.gov.in, then visit any India Post branch or authorized commercial bank before the girl child turns 10.",
+      "Keep non-sensitive documents ready: girl child's birth certificate, guardian's recent photographs, address proof copy, and minimum ₹250 opening deposit.",
+      "Collect the stamped SSY passbook to track yearly deposits, interest credits, and maturity dates directly at your branch or post office."
+    ],
     "targetCategories": ["women_children"],
     "minAge": 0,
     "maxAge": 65,
@@ -71,6 +85,13 @@
     "nameHi": "एनएसपी पोस्ट-मैट्रिक छात्रवृत्ति",
     "authority": "National Scholarship Portal (Central & State Ministries)",
     "authorityHi": "राष्ट्रीय छात्रवृत्ति पोर्टल",
+    "officialUrl": "https://scholarships.gov.in/",
+    "officialPortalLabel": "NSP Official Portal",
+    "applySteps": [
+      "Visit scholarships.gov.in during the annual application window (typically July–November) and complete One Time Registration (OTR).",
+      "Keep non-sensitive documents ready: bonafide student certificate, latest mark sheet, income certificate, caste certificate (if applicable), and fee receipt.",
+      "Track institute verification, district approval, and DBT payment status inside your NSP dashboard using your Application ID."
+    ],
     "targetCategories": ["student"],
     "minAge": 14,
     "maxAge": 35,
@@ -78,7 +99,7 @@
     "benefit": "Annual tuition reimbursement plus monthly maintenance allowance sent directly to the student's Aadhaar-seeded bank account.",
     "benefitHi": "वार्षिक ट्यूशन शुल्क प्रतिपूर्ति और मासिक भत्ता सीधे छात्र के डीबीटी खाते में।",
     "risks": [
-      "Failure to complete OTR (One Time Registration) or institute verification before deadline blocks sanction.",
+      "Failure to complete OTR or institute verification before deadline blocks sanction.",
       "Minor accounts or accounts without NPCI DBT mapping cause PFMS payment failure ('Bank Rejected').",
       "Never pay agents promising guaranteed scholarship approval."
     ],
@@ -104,6 +125,13 @@
     "nameHi": "इंदिरा गांधी राष्ट्रीय वृद्धावस्था पेंशन योजना",
     "authority": "NSAP / Ministry of Rural Development",
     "authorityHi": "एनएसएपी / ग्रामीण विकास मंत्रालय",
+    "officialUrl": "https://www.myscheme.gov.in",
+    "officialPortalLabel": "myScheme Official Portal",
+    "applySteps": [
+      "Check state-specific application links on myscheme.gov.in or apply directly at your Gram Panchayat, Block/Municipal office, or nearby CSC.",
+      "Keep non-sensitive documents ready: age proof (60+ years), BPL/income eligibility certificate, passport-size photo, and passbook front page.",
+      "Keep your acknowledgement slip and track monthly pension approval on your state social welfare portal; submit your annual Life Certificate on time."
+    ],
     "targetCategories": ["pensioner"],
     "minAge": 60,
     "maxAge": 120,
@@ -137,6 +165,13 @@
     "nameHi": "प्रधानमंत्री श्रम योगी मानधन योजना (पीएम-एसवाईएम)",
     "authority": "Ministry of Labour & Employment",
     "authorityHi": "श्रम एवं रोजगार मंत्रालय",
+    "officialUrl": "https://www.labour.gov.in",
+    "officialPortalLabel": "Labour Ministry Portal",
+    "applySteps": [
+      "Verify eligibility details on labour.gov.in (or e-Shram/UMANG) and enroll at your nearest Common Service Centre (CSC) if aged 18–40.",
+      "Keep non-sensitive documents ready: e-Shram card (if held), self-declaration of unorganized work income under ₹15,000/month, and savings passbook copy.",
+      "Collect your Maan-Dhan Pension Card and verify monthly auto-debit contribution entries in your bank passbook or UMANG app."
+    ],
     "targetCategories": ["labourer"],
     "minAge": 18,
     "maxAge": 40,
@@ -168,6 +203,13 @@
     "nameHi": "मनरेगा मजदूरी डीबीटी योजना",
     "authority": "Ministry of Rural Development",
     "authorityHi": "ग्रामीण विकास मंत्रालय",
+    "officialUrl": "https://nrega.dord.gov.in",
+    "officialPortalLabel": "MGNREGA Official Portal",
+    "applySteps": [
+      "Apply for a household Job Card at your local Gram Panchayat office, then request work in writing at least 14 days ahead.",
+      "Keep non-sensitive documents ready: household adult details, passport-size photos, local residence proof, and passbook name matching your Job Card.",
+      "Track your Job Card, muster roll attendance, and wage Fund Transfer Order (FTO) status publicly on nrega.dord.gov.in."
+    ],
     "targetCategories": ["labourer"],
     "minAge": 18,
     "maxAge": 75,
@@ -175,7 +217,7 @@
     "benefit": "Legal guarantee of 100 days of wage employment per rural household per financial year, credited via Aadhaar-based DBT.",
     "benefitHi": "प्रत्येक ग्रामीण परिवार को वर्ष में 100 दिन के रोजगार की गारंटी और सीधी मजदूरी भुगतान।",
     "risks": [
-      "ABPS (Aadhaar-Based Payment System) rejection if the worker's bank account is not mapped in NPCI.",
+      "ABPS rejection if the worker's bank account is not mapped in NPCI.",
       "Job card spelling difference from bank records stalls FTO (Fund Transfer Order) release."
     ],
     "risksHi": [
@@ -183,14 +225,14 @@
       "जॉब कार्ड और बैंक रिकॉर्ड में नाम अलग होने से भुगतान अटक सकता है।"
     ],
     "plan": {
-      "when": "Request a Job Card anytime; demand work at least 14 days in advance.",
+      "when": "Request Job Card anytime; demand work at least 14 days in advance.",
       "how": "Apply with household adult details at the Gram Panchayat; verify your muster roll entry and NPCI status.",
-      "where": "Local Gram Panchayat office (track job card status safely on nrega.nic.in)."
+      "where": "Local Gram Panchayat office (track job card status safely on nrega.dord.gov.in)."
     },
     "planHi": {
       "when": "कभी भी जॉब कार्ड बनवाएं; काम की मांग कम से कम 14 दिन पहले करें।",
       "how": "ग्राम पंचायत में आवेदन दें और मस्टर रोल व एनपीसीआई स्थिति जांचते रहें।",
-      "where": "स्थानीय ग्राम पंचायत कार्यालय (आधिकारिक पोर्टल: nrega.nic.in)।"
+      "where": "स्थानीय ग्राम पंचायत कार्यालय (आधिकारिक पोर्टल: nrega.dord.gov.in)।"
     }
   },
   {
@@ -199,6 +241,13 @@
     "nameHi": "प्रधानमंत्री उज्ज्वला योजना (एलपीजी सब्सिडी)",
     "authority": "Ministry of Petroleum & Natural Gas",
     "authorityHi": "पेट्रोलियम एवं प्राकृतिक गैस मंत्रालय",
+    "officialUrl": "https://www.pmuy.gov.in",
+    "officialPortalLabel": "PMUY Official Portal",
+    "applySteps": [
+      "Apply online via pmuy.gov.in or submit a paper form at your nearest Indane, HP Gas, or Bharatgas distributor.",
+      "Keep non-sensitive documents ready: BPL/AAY ration card or family composition proof, residence proof, and recent photograph of the adult woman applicant.",
+      "Collect your LPG consumer number and confirm refill subsidy credits directly in your passbook after completing distributor e-KYC."
+    ],
     "targetCategories": ["women_children", "labourer", "general"],
     "minAge": 18,
     "maxAge": 100,
@@ -231,6 +280,13 @@
     "nameHi": "आयुष्मान भारत पीएम-जेएवाई स्वास्थ्य सुरक्षा",
     "authority": "National Health Authority",
     "authorityHi": "राष्ट्रीय स्वास्थ्य प्राधिकरण",
+    "officialUrl": "https://beneficiary.nha.gov.in",
+    "officialPortalLabel": "PM-JAY Beneficiary Portal",
+    "applySteps": [
+      "Check free family eligibility on beneficiary.nha.gov.in or visit the Ayushman Mitra desk at any empanelled hospital or CSC.",
+      "Keep non-sensitive documents ready: state ration card / family ID card and photo ID proof showing matching family member names.",
+      "Download your verified Ayushman Card for free from the official portal or collect it at the CSC / hospital desk before admission."
+    ],
     "targetCategories": ["women_children", "student", "pensioner", "labourer", "general"],
     "minAge": 0,
     "maxAge": 120,
@@ -262,6 +318,13 @@
     "nameHi": "राष्ट्रीय पारिवारिक लाभ योजना",
     "authority": "NSAP / Ministry of Rural Development",
     "authorityHi": "एनएसएपी / ग्रामीण विकास मंत्रालय",
+    "officialUrl": "https://www.myscheme.gov.in",
+    "officialPortalLabel": "myScheme Official Portal",
+    "applySteps": [
+      "Check your state's NFBS application channel on myscheme.gov.in, or visit the Block / Tehsil Social Welfare Office with no middleman fees.",
+      "Keep non-sensitive documents ready: official death certificate of the primary breadwinner, BPL/income proof, age proof, and surviving applicant's passbook copy.",
+      "Collect a stamped submission receipt and track lump-sum grant approval status via your state e-District or Social Welfare portal."
+    ],
     "targetCategories": ["women_children", "pensioner", "labourer", "general"],
     "minAge": 18,
     "maxAge": 120,
@@ -293,6 +356,13 @@
     "nameHi": "पीएम विश्वकर्मा कारीगर सहायता योजना",
     "authority": "Ministry of Micro, Small & Medium Enterprises",
     "authorityHi": "सूक्ष्म, लघु और मध्यम उद्यम मंत्रालय",
+    "officialUrl": "https://www.pmvishwakarma.gov.in",
+    "officialPortalLabel": "PM Vishwakarma Portal",
+    "applySteps": [
+      "Confirm your trade is in the 18 eligible artisan categories on pmvishwakarma.gov.in, then register free at your nearest Common Service Centre (CSC).",
+      "Keep non-sensitive documents ready: family ration card copy, basic craft/trade proof, and passbook front page of your active savings account.",
+      "Track the 3-stage verification (Gram Panchayat/ULB → District → Screening Committee) and download your PM Vishwakarma ID certificate from the portal."
+    ],
     "targetCategories": ["labourer", "general"],
     "minAge": 18,
     "maxAge": 75,

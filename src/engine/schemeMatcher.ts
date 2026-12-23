@@ -6,6 +6,9 @@ export interface SchemeEntry {
   nameHi: string;
   authority: string;
   authorityHi: string;
+  officialUrl: string;
+  officialPortalLabel: string;
+  applySteps: string[];
   targetCategories: BenefitCategory[];
   minAge: number;
   maxAge: number;

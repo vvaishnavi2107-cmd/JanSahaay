@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, LocateFixed, Lock, MapPin, Square, Volume2, X } from 'lucide-react';
-import { LANG_OPTIONS, type LangCode, type LangMeta } from '../data/i18n';
-import { playLocalizedAudio, stopAllAudio } from '../engine/audio';
-import { detectLanguageFromCoords, type RegionDetectionResult } from '../engine/regionLang';
+import { useEffect, useState } from 'react';
+import { LocateFixed, Lock, MapPin, X } from 'lucide-react';
+import { LANG_OPTIONS, type LangCode } from '../data/langMeta';
+import { INDIAN_STATES_UTS } from '../data/myBenefitsI18n';
+import { getCopy } from '../i18n';
+import {
+  getDefaultLangForState,
+  matchLocationFromCoords,
+  type LocationMatchResult,
+} from '../utils/locationMatch';
 import { CoinLoader } from './CoinLoader';
 
 type GateStep = 'permission' | 'locating' | 'manual';
@@ -11,7 +16,12 @@ interface LanguageGateProps {
   mode: 'first-load' | 'reopen';
   initialStep?: 'permission' | 'manual';
   currentLang: LangCode;
-  onSelectLanguage: (code: LangCode, detected?: RegionDetectionResult) => void;
+  currentState: string;
+  onConfirmSelection: (selection: {
+    lang: LangCode;
+    state: string;
+    detected?: LocationMatchResult;
+  }) => void;
   onClose?: () => void;
 }
 
@@ -19,43 +29,34 @@ export function LanguageGate({
   mode,
   initialStep = 'permission',
   currentLang,
-  onSelectLanguage,
+  currentState,
+  onConfirmSelection,
   onClose,
 }: LanguageGateProps) {
   const [step, setStep] = useState<GateStep>(initialStep);
+  const [draftLang, setDraftLang] = useState<LangCode>(currentLang);
+  const [draftState, setDraftState] = useState<string>(
+    INDIAN_STATES_UTS.includes(currentState) ? currentState : 'Karnataka'
+  );
+  const [langTouched, setLangTouched] = useState(mode === 'reopen');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [speakingCode, setSpeakingCode] = useState<LangCode | null>(null);
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const runIdRef = useRef(0);
+  const [detectedBadge, setDetectedBadge] = useState<string | null>(null);
+
+  // Immediately localize every label, placeholder, option, and button inside the gate
+  const copy = getCopy(draftLang);
+  const g = copy.locationGate;
 
   useEffect(() => {
     setStep(initialStep);
+    setDraftLang(currentLang);
+    setDraftState(INDIAN_STATES_UTS.includes(currentState) ? currentState : 'Karnataka');
     setStatusMessage(null);
-  }, [initialStep, mode]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      const synth = window.speechSynthesis;
-      const sync = () => {
-        const list = synth.getVoices();
-        if (list.length > 0) setVoices(list);
-      };
-      sync();
-      synth.addEventListener?.('voiceschanged', sync);
-      return () => {
-        synth.removeEventListener?.('voiceschanged', sync);
-        runIdRef.current += 1;
-        stopAllAudio();
-      };
-    }
-    return undefined;
-  }, []);
+    setDetectedBadge(null);
+  }, [initialStep, mode, currentLang, currentState]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && mode === 'reopen' && onClose) {
-        runIdRef.current += 1;
-        stopAllAudio();
         onClose();
       }
     };
@@ -63,47 +64,12 @@ export function LanguageGate({
     return () => window.removeEventListener('keydown', handleKey);
   }, [mode, onClose]);
 
-  const stopSpeech = () => {
-    runIdRef.current += 1;
-    stopAllAudio();
-    setSpeakingCode(null);
-  };
-
-  const handlePreviewSpeech = (opt: LangMeta) => {
-    if (speakingCode === opt.code) {
-      stopSpeech();
-      return;
-    }
-
-    const runId = ++runIdRef.current;
-    setStatusMessage(null);
-    setSpeakingCode(opt.code);
-
-    playLocalizedAudio({
-      lang: opt.code,
-      clipKey: 'safe',
-      textChunks: [opt.sampleSpeech],
-      voices,
-      onFallbackNotice: (msg) => {
-        if (runIdRef.current === runId && msg) {
-          setStatusMessage(msg);
-        }
-      },
-      onEnd: () => {
-        if (runIdRef.current === runId) {
-          setSpeakingCode(null);
-        }
-      },
-      isCancelled: () => runIdRef.current !== runId,
-    });
-  };
-
   const handleAllowLocation = () => {
-    stopSpeech();
     setStatusMessage(null);
+    setDetectedBadge(null);
 
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      setStatusMessage('Location is not available in this browser. Choose your language below.');
+      setStatusMessage(g.fallbackUnavailable);
       setStep('manual');
       return;
     }
@@ -112,45 +78,63 @@ export function LanguageGate({
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        // Coordinates are processed strictly in memory and immediately discarded.
-        const detection = detectLanguageFromCoords(
+        // Coordinates are processed strictly in memory and discarded immediately.
+        const match = matchLocationFromCoords(
           position.coords.latitude,
           position.coords.longitude
         );
-        onSelectLanguage(detection.lang, detection);
+        if (mode === 'first-load' && match.matched) {
+          onConfirmSelection({
+            lang: match.lang,
+            state: match.state,
+            detected: match,
+          });
+          return;
+        }
+        setDraftLang(match.lang);
+        setDraftState(match.state);
+        setLangTouched(true);
+        const matchedCopy = getCopy(match.lang).locationGate;
+        if (match.matched) {
+          setDetectedBadge(`${matchedCopy.detectedPrefix} ${match.state}`);
+        } else {
+          setStatusMessage(matchedCopy.fallbackUnavailable);
+        }
+        setStep('manual');
       },
       (err) => {
         const msg = (err.message || '').toLowerCase();
         if (msg.includes('permissions policy') || msg.includes('feature policy')) {
-          setStatusMessage(
-            'This preview frame blocked location access. Open the app in its own browser tab to auto-detect, or choose your language below.'
-          );
+          setStatusMessage(g.fallbackFrame);
         } else if (err.code === err.PERMISSION_DENIED) {
-          setStatusMessage(
-            'Location permission was blocked by the browser or site settings. Enable location for this site, or choose your language below.'
-          );
+          setStatusMessage(g.fallbackDenied);
         } else if (err.code === err.TIMEOUT) {
-          setStatusMessage(
-            'Location lookup timed out (turn on device location/Wi-Fi and retry), or choose your language below.'
-          );
+          setStatusMessage(g.fallbackTimeout);
         } else {
-          setStatusMessage(
-            'Your browser could not find an approximate location right now. Please choose your language below.'
-          );
+          setStatusMessage(g.fallbackUnavailable);
         }
         setStep('manual');
       },
       {
         enableHighAccuracy: false,
-        timeout: 12000,
+        timeout: 10000,
         maximumAge: 600000,
       }
     );
   };
 
-  const handlePickManual = (code: LangCode) => {
-    stopSpeech();
-    onSelectLanguage(code);
+  const handleStateChange = (nextState: string) => {
+    setDraftState(nextState);
+    if (!langTouched) {
+      setDraftLang(getDefaultLangForState(nextState));
+    }
+  };
+
+  const handleConfirm = () => {
+    onConfirmSelection({
+      lang: draftLang,
+      state: draftState,
+    });
   };
 
   return (
@@ -159,14 +143,15 @@ export function LanguageGate({
       role="dialog"
       aria-modal="true"
       aria-labelledby="lang-gate-title"
+      data-testid="location-gate"
     >
-      <div className="gate-shell gate-shell-wide">
+      <div className="gate-shell gate-shell-compact">
         {mode === 'first-load' && (
           <div className="gate-brand-row">
-            <span className="brand">my_benefits</span>
+            <span className="brand">{copy.brand}</span>
             <span className="meta-line" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Lock size={12} aria-hidden="true" />
-              <span>100% On-Device</span>
+              <span>{g.onDeviceBadge}</span>
             </span>
           </div>
         )}
@@ -174,25 +159,16 @@ export function LanguageGate({
         <div className="gate-card">
           <div className="gate-header">
             <div>
-              <div className="gate-kicker">
-                {step === 'manual' ? 'Manual Language Selection' : 'Regional Language Auto-Detect'}
-              </div>
-              <h2 id="lang-gate-title">
-                {step === 'manual'
-                  ? 'Choose your language (10 Indian languages)'
-                  : 'Set up your reading language'}
-              </h2>
+              <div className="gate-kicker">{g.kicker}</div>
+              <h2 id="lang-gate-title">{g.title}</h2>
             </div>
 
             {mode === 'reopen' && onClose && (
               <button
                 type="button"
-                className="btn btn-ghost"
-                onClick={() => {
-                  stopSpeech();
-                  onClose();
-                }}
-                aria-label="Close language picker"
+                className="mb-btn mb-btn-ghost"
+                onClick={onClose}
+                aria-label={g.closeAria}
               >
                 <X size={15} aria-hidden="true" />
               </button>
@@ -201,153 +177,145 @@ export function LanguageGate({
 
           {step === 'permission' && (
             <>
-              <p className="gate-body">
-                Allow location access to auto-select your regional language? Coordinates are
-                processed on-device only and never sent to any server.
-              </p>
+              <p className="gate-body">{g.question}</p>
 
               <div className="gate-privacy-box">
-                <MapPin size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-                <span>
-                  Offline bounding-box match strictly across 10 languages: English, हिन्दी, ಕನ್ನಡ,
-                  తెలుగు, தமிழ், ਪੰਜਾਬੀ, मराठी, മലയാളം, বাংলা, and ગુજરાતી. Exact location is never
-                  saved or logged.
-                </span>
+                <MapPin size={15} aria-hidden="true" style={{ color: 'var(--accent2)', flexShrink: 0, marginTop: 2 }} />
+                <span>{g.privacyNote}</span>
               </div>
 
               <div className="gate-actions">
                 <button
                   type="button"
-                  className="btn btn-primary gate-btn-lg"
+                  className="mb-btn mb-btn-primary"
+                  style={{ minHeight: 46 }}
                   onClick={handleAllowLocation}
+                  data-testid="allow-location-btn"
                 >
-                  <LocateFixed size={16} aria-hidden="true" />
-                  <span>Allow Location</span>
+                  <LocateFixed size={15} aria-hidden="true" />
+                  <span>{g.allowBtn}</span>
                 </button>
                 <button
                   type="button"
-                  className="btn gate-btn-lg"
+                  className="mb-btn"
+                  style={{ minHeight: 46 }}
                   onClick={() => {
                     setStatusMessage(null);
                     setStep('manual');
                   }}
+                  data-testid="choose-manually-btn"
                 >
-                  <span>Choose Manually</span>
+                  <span>{g.chooseManuallyBtn}</span>
                 </button>
               </div>
             </>
           )}
 
           {step === 'locating' && (
-            <div className="gate-locating">
-              <CoinLoader size="sm" label="Checking region on-device" />
-              <div>
-                <div style={{ fontWeight: 500, color: 'var(--fg)' }}>
-                  Checking region on-device...
+            <div className="gate-locating" role="status" aria-live="polite">
+              <CoinLoader size="sm" label={g.locatingTitle} />
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <div style={{ fontWeight: 600, color: 'var(--fg)', fontSize: 13 }}>
+                  {g.locatingTitle}
                 </div>
-                <div className="meta-line" style={{ marginTop: 2 }}>
-                  Coordinates stay inside this browser and are discarded right after matching.
+                <div className="meta-line" style={{ marginTop: 3 }}>
+                  {g.locatingSub}
                 </div>
               </div>
               <button
                 type="button"
-                className="btn btn-ghost"
-                style={{ marginLeft: 'auto' }}
+                className="mb-btn mb-btn-ghost"
                 onClick={() => {
                   setStatusMessage(null);
                   setStep('manual');
                 }}
               >
-                <span>Choose Manually</span>
+                <span>{g.chooseManuallyBtn}</span>
               </button>
             </div>
           )}
 
           {step === 'manual' && (
-            <>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               {statusMessage && (
-                <div className="status-note warn" role="status" style={{ marginTop: 0, marginBottom: 14 }}>
-                  {statusMessage}
+                <div className="mb-warn-strip" role="status" data-testid="location-fallback-note">
+                  <span>{statusMessage}</span>
                 </div>
               )}
 
-              <p className="gate-body" style={{ marginBottom: 14 }}>
-                Select a language for all alerts, red-flag explanations, voice chat, and safety
-                steps. Tap the speaker icon to hear a quick sample.
-              </p>
+              {detectedBadge && (
+                <div className="mb-good-strip" role="status">
+                  <MapPin size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>{detectedBadge}</span>
+                </div>
+              )}
 
-              <div className="manual-lang-grid" role="group" aria-label="10 supported languages">
-                {LANG_OPTIONS.map((opt) => {
-                  const isCurrent = mode === 'reopen' && currentLang === opt.code;
-                  const isSpeaking = speakingCode === opt.code;
-                  return (
-                    <div
-                      key={opt.code}
-                      className={`manual-lang-tile ${isCurrent ? 'current' : ''}`}
-                    >
-                      <button
-                        type="button"
-                        className="manual-lang-select"
-                        onClick={() => handlePickManual(opt.code)}
-                      >
-                        <div className="manual-lang-top">
-                          <span className="manual-lang-native">{opt.nativeLabel}</span>
-                          {isCurrent && (
-                            <span className="badge good">
-                              <Check size={11} aria-hidden="true" />
-                              <span>Active</span>
-                            </span>
-                          )}
-                        </div>
-                        <span className="manual-lang-sub">
-                          {opt.englishName} · {opt.shortTag}
-                        </span>
-                      </button>
+              <div className="mb-form-grid">
+                <div>
+                  <label htmlFor="gate-lang-select" className="mb-label">
+                    {g.langLabel}
+                  </label>
+                  <select
+                    id="gate-lang-select"
+                    className="mb-select"
+                    value={draftLang}
+                    onChange={(e) => {
+                      setLangTouched(true);
+                      setDraftLang(e.target.value as LangCode);
+                    }}
+                  >
+                    {LANG_OPTIONS.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.nativeLabel} — {opt.englishName} ({opt.shortTag})
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-                      <button
-                        type="button"
-                        className="manual-lang-speak"
-                        onClick={() => handlePreviewSpeech(opt)}
-                        aria-label={`Listen to ${opt.englishName} sample`}
-                        aria-pressed={isSpeaking}
-                        title="Listen sample"
-                      >
-                        {isSpeaking ? (
-                          <Square size={13} aria-hidden="true" />
-                        ) : (
-                          <Volume2 size={15} aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
+                <div>
+                  <label htmlFor="gate-state-select" className="mb-label">
+                    {g.stateLabel}
+                  </label>
+                  <select
+                    id="gate-state-select"
+                    className="mb-select"
+                    value={draftState}
+                    onChange={(e) => handleStateChange(e.target.value)}
+                  >
+                    {INDIAN_STATES_UTS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
-              <div
-                style={{
-                  marginTop: 16,
-                  paddingTop: 14,
-                  borderTop: '1px solid var(--line)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <span className="meta-line">
-                  Only your language code is saved locally in this browser.
-                </span>
+              <div className="gate-privacy-box" style={{ marginTop: 0 }}>
+                <Lock size={13} aria-hidden="true" style={{ color: 'var(--accent2)', flexShrink: 0, marginTop: 2 }} />
+                <span>{g.manualHint}</span>
+              </div>
+
+              <div className="mb-action-row">
                 <button
                   type="button"
-                  className="btn btn-ghost"
+                  className="mb-btn mb-btn-ghost"
                   onClick={handleAllowLocation}
                 >
-                  <LocateFixed size={14} aria-hidden="true" />
-                  <span>Try Auto-Detect</span>
+                  <LocateFixed size={13} aria-hidden="true" />
+                  <span>{g.retryAutoBtn}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="mb-btn mb-btn-primary"
+                  onClick={handleConfirm}
+                  data-testid="location-continue-btn"
+                >
+                  <span>{g.continueBtn}</span>
                 </button>
               </div>
-            </>
+            </div>
           )}
         </div>
       </div>

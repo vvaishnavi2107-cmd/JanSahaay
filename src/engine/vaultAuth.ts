@@ -1,6 +1,22 @@
 export const LOCK_HASH_KEY = 'my_benefits_lock_hash';
 export const THEME_STORAGE_KEY = 'my_benefits_theme';
 export const LANG_STORAGE_KEY = 'my_benefits_lang';
+export const RECOVERY_QUESTION_KEY = 'my_benefits_recovery_q';
+export const RECOVERY_HASH_KEY = 'my_benefits_recovery_hash';
+
+export const RECOVERY_QUESTION_IDS = [
+  'first_school',
+  'favorite_place',
+  'childhood_nickname',
+  'mothers_maiden_place',
+] as const;
+
+export type RecoveryQuestionId = (typeof RECOVERY_QUESTION_IDS)[number];
+
+export interface StoredRecoveryConfig {
+  questionId: RecoveryQuestionId;
+  answerHash: string;
+}
 
 /**
  * Generates a cryptographically strong 6-digit offline local access code
@@ -14,10 +30,26 @@ export function generateSixDigitCode(): string {
 }
 
 /**
- * Hashes a 6-digit code with SHA-256 via Web Crypto API.
+ * Hashes a secret string with SHA-256 via Web Crypto API.
  */
 export async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(`my_benefits_vault_v1:${input.trim()}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/**
+ * Normalizes a recovery answer (trim + lowercase) before SHA-256 hashing.
+ */
+export function normalizeRecoveryAnswer(answer: string): string {
+  return answer.trim().toLowerCase();
+}
+
+export async function hashRecoveryAnswer(answer: string): Promise<string> {
+  const normalized = normalizeRecoveryAnswer(answer);
+  const bytes = new TextEncoder().encode(`my_benefits_recovery_v1:${normalized}`);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
@@ -40,8 +72,56 @@ export function storeLockHash(hash: string): void {
   }
 }
 
+export function isRecoveryQuestionId(value: string | null): value is RecoveryQuestionId {
+  return (
+    value !== null &&
+    (RECOVERY_QUESTION_IDS as readonly string[]).includes(value)
+  );
+}
+
+export function getStoredRecoveryConfig(): StoredRecoveryConfig | null {
+  try {
+    const q = window.localStorage.getItem(RECOVERY_QUESTION_KEY);
+    const h = window.localStorage.getItem(RECOVERY_HASH_KEY);
+    if (isRecoveryQuestionId(q) && h && h.length === 64) {
+      return { questionId: q, answerHash: h };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeRecoveryConfig(questionId: RecoveryQuestionId, answerHash: string): void {
+  try {
+    window.localStorage.setItem(RECOVERY_QUESTION_KEY, questionId);
+    window.localStorage.setItem(RECOVERY_HASH_KEY, answerHash);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearRecoveryConfig(): void {
+  try {
+    window.localStorage.removeItem(RECOVERY_QUESTION_KEY);
+    window.localStorage.removeItem(RECOVERY_HASH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export async function verifyAccessCode(code: string, expectedHash: string): Promise<boolean> {
   if (!/^\d{6}$/.test(code.trim())) return false;
   const candidate = await sha256Hex(code.trim());
+  return candidate === expectedHash;
+}
+
+export async function verifyRecoveryAnswer(
+  answer: string,
+  expectedHash: string
+): Promise<boolean> {
+  const normalized = normalizeRecoveryAnswer(answer);
+  if (!normalized || !expectedHash) return false;
+  const candidate = await hashRecoveryAnswer(normalized);
   return candidate === expectedHash;
 }

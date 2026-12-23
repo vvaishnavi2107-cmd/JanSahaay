@@ -212,6 +212,10 @@ export async function clearAllLocalData(): Promise<void> {
 
   try {
     window.localStorage.removeItem('my_benefits_lock_hash');
+    window.localStorage.removeItem('my_benefits_recovery_q');
+    window.localStorage.removeItem('my_benefits_recovery_hash');
+    window.localStorage.removeItem('my_benefits_state');
+    window.localStorage.removeItem('my_benefits_location_done');
     window.localStorage.removeItem('my_benefits_theme');
     window.localStorage.removeItem('my_benefits_lang');
   } catch {

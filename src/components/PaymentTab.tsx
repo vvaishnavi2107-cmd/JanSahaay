@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Download } from 'lucide-react';
+import { Download, ExternalLink, ShieldCheck } from 'lucide-react';
 import type { PaymentCheckRecord, UserProfile } from '../db';
 import type { LangCode } from '../data/langMeta';
 import type { AppCopy } from '../i18n';
@@ -308,6 +308,39 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
                 <span>{flag.summary}</span>
               </div>
             ))}
+          </div>
+
+          <div className="mb-npci-box" data-testid="npci-seeding-card">
+            <div className="mb-section-head">
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <div className="mb-btn-group" style={{ marginBottom: 4 }}>
+                  <strong style={{ fontSize: 12.5 }}>
+                    {copy.portalUi?.npciTitle ?? 'Check NPCI / Bank Seeding Status'}
+                  </strong>
+                  <span className="mb-gov-badge">
+                    <ShieldCheck size={12} aria-hidden="true" />
+                    <span>{copy.portalUi?.npciBadge ?? 'Official NPCI'}</span>
+                  </span>
+                </div>
+                <p className="mb-meta" style={{ margin: 0 }}>
+                  {copy.portalUi?.npciDesc ??
+                    'Visit Bharat Aadhaar Seeding Enabler (BASE) on npci.org.in (Consumer → BASE) to verify your active DBT bank account.'}
+                </p>
+              </div>
+              <a
+                href="https://www.npci.org.in"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mb-btn mb-apply-btn"
+              >
+                <span>{copy.portalUi?.npciBtn ?? 'Open NPCI BASE ↗'}</span>
+                <ExternalLink size={13} aria-hidden="true" />
+              </a>
+            </div>
+            <p className="mb-apply-warn" style={{ marginTop: 8 }}>
+              {copy.portalUi?.npciWarn ??
+                'Opens official NPCI site in a new tab. Never share OTP or PIN with anyone.'}
+            </p>
           </div>
 
           <div style={{ marginTop: 20 }}>
