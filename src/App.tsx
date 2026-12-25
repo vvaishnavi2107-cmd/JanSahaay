@@ -3,6 +3,7 @@ import {
   Eye,
   FileText,
   Globe,
+  Info,
   Lock,
   LogOut,
   MessageSquare,
@@ -12,6 +13,7 @@ import {
   User,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import {
   addPaymentCheck,
@@ -30,11 +32,16 @@ import { getLangMeta, type LangCode } from './data/langMeta';
 import { UI_COPY, getCopy } from './i18n';
 import {
   fetchPublicStats,
+  getVaultOwnerKeyForPhone,
+  hashPhoneNumber,
   incrementSchemeCheckCount,
   isFirebaseConfigured,
+  lookupPhoneProfile,
+  normalizeIndianPhone,
   signOutFirebase,
   subscribeFirebaseAuth,
   type PublicStats,
+  type VerifiedPhoneProfile,
 } from './lib/firebase';
 import { LANG_STORAGE_KEY, THEME_STORAGE_KEY } from './engine/vaultAuth';
 import {
@@ -48,6 +55,7 @@ import { CoinLoader } from './components/CoinLoader';
 import { GlassCard } from './components/GlassCard';
 import { LanguageGate } from './components/LanguageGate';
 import { LocalVaultLock } from './components/LocalVaultLock';
+import type { SignedInPhonePayload } from './components/PhoneAuthPanel';
 import { PaymentTab } from './components/PaymentTab';
 import { ProfileTab } from './components/ProfileTab';
 import { ScamShieldTab } from './components/ScamShieldTab';
@@ -85,8 +93,7 @@ export function App() {
   const [locationGateDone, setLocationGateDone] = useState<boolean>(() =>
     hasCompletedLocationGate()
   );
-  const [unlocked, setUnlocked] = useState<boolean>(false);
-  const [isGuest, setIsGuest] = useState<boolean>(false);
+  const [isPreview, setIsPreview] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<TabId>('profile');
   const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
   const [lang, setLang] = useState<LangCode>(getInitialLang);
@@ -97,13 +104,14 @@ export function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<PaymentCheckRecord[]>([]);
   const [scamHistory, setScamHistory] = useState<ScamScanRecord[]>([]);
-  const [authUser, setAuthUser] = useState<{ uid: string; name: string } | null>(null);
+  const [authUser, setAuthUser] = useState<VerifiedPhoneProfile | null>(null);
+  const [existingNotice, setExistingNotice] = useState<string | null>(null);
   const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
 
   const copy = getCopy(lang);
   const authCopy = getAuthVoiceCopy(lang);
   const langMeta = getLangMeta(lang);
-  const workspaceOpen = unlocked || isGuest;
+  const workspaceOpen = Boolean(authUser) || isPreview;
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -149,16 +157,32 @@ export function App() {
     });
     const unsub = subscribeFirebaseAuth((fbUser) => {
       if (!active) return;
-      if (fbUser) {
-        setActiveVaultOwner(`uid:${fbUser.uid}`);
-        setAuthUser((prev) =>
-          prev && prev.uid === fbUser.uid
-            ? prev
-            : { uid: fbUser.uid, name: fbUser.displayName || 'Citizen' }
-        );
-      } else {
+      if (!fbUser || !fbUser.phoneNumber) {
         setAuthUser(null);
+        return;
       }
+      const phoneE164 = normalizeIndianPhone(fbUser.phoneNumber);
+      if (!phoneE164) {
+        setAuthUser(null);
+        return;
+      }
+      void (async () => {
+        try {
+          const phoneHash = await hashPhoneNumber(phoneE164);
+          const existing = await lookupPhoneProfile(phoneHash);
+          if (!active) return;
+          if (existing) {
+            setActiveVaultOwner(getVaultOwnerKeyForPhone(phoneHash));
+            setAuthUser(existing);
+            setIsPreview(false);
+            if (existing.state) setSelectedState(existing.state);
+          } else {
+            setAuthUser(null);
+          }
+        } catch {
+          // Stay on mandatory verification screen if Firestore check fails
+        }
+      })();
     });
     return () => {
       active = false;
@@ -167,12 +191,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (unlocked && !isGuest) {
+    if (authUser && !isPreview) {
       void loadLocalVault();
     }
-  }, [unlocked, isGuest, authUser?.uid, loadLocalVault]);
+  }, [authUser, isPreview, loadLocalVault]);
 
   const handleSaveProfile = async (data: Omit<UserProfile, 'id' | 'updatedAt'>) => {
+    if (!authUser || isPreview) return;
     const saved = await saveProfile(data);
     setProfile(saved);
     setSelectedState(saved.state);
@@ -180,13 +205,14 @@ export function App() {
   };
 
   const handleSavePaymentCheck = async (record: Omit<PaymentCheckRecord, 'id'>) => {
+    if (!authUser || isPreview) return;
     await addPaymentCheck(record);
     const updated = await getPaymentChecks();
     setPaymentHistory(updated);
   };
 
   const handleSaveScamScan = async (record: Omit<ScamScanRecord, 'id'>) => {
-    if (isGuest) return;
+    if (!authUser || isPreview) return;
     await addScamScan(record);
     const updated = await getScamScans();
     setScamHistory(updated);
@@ -198,27 +224,23 @@ export function App() {
     }
     setActiveVaultOwner('local');
     setAuthUser(null);
-    setUnlocked(false);
-    setIsGuest(false);
+    setExistingNotice(null);
+    setIsPreview(false);
     setProfile(null);
     setPaymentHistory([]);
     setScamHistory([]);
     setActiveTab('profile');
   };
 
-  const handleUnlocked = () => {
-    setActiveVaultOwner('local');
-    setAuthUser(null);
-    setIsGuest(false);
-    setUnlocked(true);
-    setActiveTab('profile');
-  };
-
-  const handlePhoneSignedIn = (user: { uid: string; name: string }) => {
-    setActiveVaultOwner(`uid:${user.uid}`);
-    setAuthUser(user);
-    setIsGuest(false);
-    setUnlocked(true);
+  const handlePhoneSignedIn = ({ profile: verifiedProfile, notice }: SignedInPhonePayload) => {
+    setActiveVaultOwner(getVaultOwnerKeyForPhone(verifiedProfile.phoneHash));
+    setAuthUser(verifiedProfile);
+    setExistingNotice(notice ?? null);
+    setIsPreview(false);
+    if (verifiedProfile.state) {
+      setSelectedState(verifiedProfile.state);
+      storeState(verifiedProfile.state);
+    }
     setActiveTab('profile');
     void fetchPublicStats().then((stats) => {
       if (stats) setPublicStats(stats);
@@ -231,11 +253,11 @@ export function App() {
     }
   };
 
-  const handleEnterGuest = () => {
+  const handlePreviewSchemes = () => {
     setActiveVaultOwner('local');
     setAuthUser(null);
-    setUnlocked(false);
-    setIsGuest(true);
+    setExistingNotice(null);
+    setIsPreview(true);
     setProfile(null);
     setPaymentHistory([]);
     setScamHistory([]);
@@ -310,12 +332,11 @@ export function App() {
           copy={copy}
           lang={lang}
           selectedState={selectedState}
-          onUnlocked={handleUnlocked}
           onPhoneSignedIn={handlePhoneSignedIn}
-          onEnterGuest={handleEnterGuest}
+          onPreviewSchemes={handlePreviewSchemes}
         />
       ) : (
-        <div data-testid="app-workspace" data-mode={isGuest ? 'guest' : 'vault'}>
+        <div data-testid="app-workspace" data-mode={isPreview ? 'preview' : 'verified'}>
           <div className="mb-privacy-bar">
             <div className="mb-privacy-inner">
               <Lock size={12} aria-hidden="true" />
@@ -328,7 +349,7 @@ export function App() {
               <button
                 type="button"
                 className="mb-brand"
-                onClick={() => setActiveTab(isGuest ? 'schemes' : 'profile')}
+                onClick={() => setActiveTab(isPreview ? 'schemes' : 'profile')}
               >
                 <span className="mb-brand-coin" aria-hidden="true">
                   <CoinLoader size="sm" label={copy.brand} />
@@ -388,13 +409,7 @@ export function App() {
                   type="button"
                   className="mb-btn mb-btn-ghost"
                   onClick={handleLock}
-                  aria-label={
-                    isGuest
-                      ? copy.vaultRecovery.guestUnlockBtn
-                      : authUser
-                        ? authCopy.signOutBtn
-                        : copy.header.lock
-                  }
+                  aria-label={isPreview ? authCopy.verifyToAccessBtn : authCopy.signOutBtn}
                   data-testid="header-lock-btn"
                 >
                   {authUser ? (
@@ -402,25 +417,37 @@ export function App() {
                   ) : (
                     <Lock size={13} aria-hidden="true" />
                   )}
-                  <span>
-                    {isGuest
-                      ? copy.vaultRecovery.guestUnlockBtn
-                      : authUser
-                        ? authCopy.signOutBtn
-                        : copy.header.lock}
-                  </span>
+                  <span>{isPreview ? authCopy.verifyToAccessBtn : authCopy.signOutBtn}</span>
                 </button>
               </div>
             </header>
 
-            {isGuest && (
-              <div className="mb-guest-banner" role="status" data-testid="guest-mode-banner">
+            {existingNotice && (
+              <div className="mb-existing-notice" role="status" data-testid="existing-phone-notice">
+                <div className="mb-btn-group" style={{ flex: 1 }}>
+                  <Info size={15} style={{ color: 'var(--accent2)', flexShrink: 0 }} aria-hidden="true" />
+                  <span>{existingNotice}</span>
+                </div>
+                <button
+                  type="button"
+                  className="mb-btn mb-btn-ghost"
+                  style={{ minHeight: 30, padding: '0 8px' }}
+                  aria-label="Dismiss notice"
+                  onClick={() => setExistingNotice(null)}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            {isPreview && (
+              <div className="mb-guest-banner" role="status" data-testid="preview-mode-banner">
                 <div className="mb-btn-group">
                   <span className="mb-tag warn">
                     <Eye size={12} aria-hidden="true" />
-                    <span>{copy.vaultRecovery.guestBadge}</span>
+                    <span>{authCopy.previewBadge}</span>
                   </span>
-                  <span style={{ fontSize: 12 }}>{copy.vaultRecovery.guestBanner}</span>
+                  <span style={{ fontSize: 12 }}>{authCopy.previewBanner}</span>
                 </div>
                 <button
                   type="button"
@@ -429,7 +456,7 @@ export function App() {
                   onClick={handleLock}
                 >
                   <Lock size={12} aria-hidden="true" />
-                  <span>{copy.vaultRecovery.guestUnlockBtn}</span>
+                  <span>{authCopy.verifyToAccessBtn}</span>
                 </button>
               </div>
             )}
@@ -443,7 +470,7 @@ export function App() {
                   className={`mb-tab-btn ${activeTab === 'profile' ? 'active' : ''}`}
                   onClick={() => setActiveTab('profile')}
                 >
-                  {isGuest ? <Lock size={12} aria-hidden="true" /> : <User size={14} aria-hidden="true" />}
+                  {isPreview ? <Lock size={12} aria-hidden="true" /> : <User size={14} aria-hidden="true" />}
                   <span>{copy.tabs.profile}</span>
                 </button>
 
@@ -465,7 +492,7 @@ export function App() {
                   className={`mb-tab-btn ${activeTab === 'payment' ? 'active' : ''}`}
                   onClick={() => setActiveTab('payment')}
                 >
-                  {isGuest ? <Lock size={12} aria-hidden="true" /> : <Wallet size={14} aria-hidden="true" />}
+                  {isPreview ? <Lock size={12} aria-hidden="true" /> : <Wallet size={14} aria-hidden="true" />}
                   <span>{copy.tabs.payment}</span>
                 </button>
 
@@ -501,21 +528,21 @@ export function App() {
 
             <main>
               {activeTab === 'profile' && (
-                isGuest ? (
+                isPreview ? (
                   <div className="mb-card-stack">
                     <GlassCard>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                         <div className="mb-btn-group">
                           <Lock size={16} style={{ color: 'var(--accent2)' }} aria-hidden="true" />
-                          <h2>{copy.vaultRecovery.guestLockedTitle}</h2>
+                          <h2>{authCopy.previewLockedTitle}</h2>
                         </div>
                         <p className="mb-sub" style={{ margin: 0 }}>
-                          {copy.vaultRecovery.guestLockedBody}
+                          {authCopy.previewLockedBody}
                         </p>
                         <div className="mb-btn-group" style={{ marginTop: 4 }}>
                           <button type="button" className="mb-btn mb-btn-primary" onClick={handleLock}>
                             <Lock size={14} aria-hidden="true" />
-                            <span>{copy.vaultRecovery.guestUnlockBtn}</span>
+                            <span>{authCopy.verifyToAccessBtn}</span>
                           </button>
                           <button type="button" className="mb-btn" onClick={() => setActiveTab('schemes')}>
                             <span>{copy.tabs.schemes}</span>
@@ -539,27 +566,27 @@ export function App() {
                 <SchemesTab
                   copy={copy}
                   lang={lang}
-                  profile={isGuest ? null : profile}
+                  profile={isPreview ? null : profile}
                   onSchemeCheck={handleSchemeCheck}
                 />
               )}
 
               {activeTab === 'payment' && (
-                isGuest ? (
+                isPreview ? (
                   <div className="mb-card-stack">
                     <GlassCard>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                         <div className="mb-btn-group">
                           <Lock size={16} style={{ color: 'var(--accent2)' }} aria-hidden="true" />
-                          <h2>{copy.vaultRecovery.guestLockedTitle}</h2>
+                          <h2>{authCopy.previewLockedTitle}</h2>
                         </div>
                         <p className="mb-sub" style={{ margin: 0 }}>
-                          {copy.vaultRecovery.guestLockedBody}
+                          {authCopy.previewLockedBody}
                         </p>
                         <div className="mb-btn-group" style={{ marginTop: 4 }}>
                           <button type="button" className="mb-btn mb-btn-primary" onClick={handleLock}>
                             <Lock size={14} aria-hidden="true" />
-                            <span>{copy.vaultRecovery.guestUnlockBtn}</span>
+                            <span>{authCopy.verifyToAccessBtn}</span>
                           </button>
                           <button type="button" className="mb-btn" onClick={() => setActiveTab('schemes')}>
                             <span>{copy.tabs.schemes}</span>
@@ -585,7 +612,7 @@ export function App() {
                   lang={lang}
                   history={scamHistory}
                   onSaveScan={handleSaveScamScan}
-                  isGuest={isGuest}
+                  isGuest={isPreview}
                 />
               )}
 

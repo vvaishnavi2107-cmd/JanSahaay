@@ -1,25 +1,37 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ArrowLeft, Phone, ShieldCheck, Smartphone, WifiOff } from 'lucide-react';
+import { Phone, ShieldCheck, Smartphone, UserCheck, WifiOff } from 'lucide-react';
 import type { ConfirmationResult } from 'firebase/auth';
 import type { LangCode } from '../data/langMeta';
 import { getAuthVoiceCopy } from '../data/authVoiceCopy';
 import {
   clearRecaptcha,
+  createOrResolvePhoneProfile,
+  formatExistingPhoneNotice,
+  getVaultOwnerKeyForPhone,
+  hashPhoneNumber,
   isFirebaseConfigured,
+  lookupPhoneProfile,
   normalizeIndianPhone,
   sendPhoneOtp,
-  upsertUserProfileMeta,
+  touchPhoneProfileLogin,
   verifyPhoneOtp,
+  type VerifiedPhoneProfile,
 } from '../lib/firebase';
 import { setActiveVaultOwner } from '../db';
 import { CoinLoader } from './CoinLoader';
 
+export interface SignedInPhonePayload {
+  profile: VerifiedPhoneProfile;
+  notice?: string;
+}
+
 interface PhoneAuthPanelProps {
   lang: LangCode;
   selectedState: string;
-  onSignedIn: (user: { uid: string; name: string }) => void;
-  onBack: () => void;
+  onSignedIn: (payload: SignedInPhonePayload) => void;
 }
+
+type AuthStep = 'phone' | 'otp' | 'name';
 
 const RECAPTCHA_CONTAINER_ID = 'jansahaay-recaptcha';
 
@@ -27,12 +39,14 @@ export function PhoneAuthPanel({
   lang,
   selectedState,
   onSignedIn,
-  onBack,
 }: PhoneAuthPanelProps) {
   const c = getAuthVoiceCopy(lang);
-  const [fullName, setFullName] = useState('');
+  const [step, setStep] = useState<AuthStep>('phone');
   const [phoneInput, setPhoneInput] = useState('');
+  const [verifiedPhoneE164, setVerifiedPhoneE164] = useState('');
+  const [verifiedUid, setVerifiedUid] = useState('');
   const [otpInput, setOtpInput] = useState('');
+  const [fullName, setFullName] = useState('');
   const [confirmation, setConfirmation] = useState<ConfirmationResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,12 +75,6 @@ export function PhoneAuthPanel({
     setError(null);
     setInfo(null);
 
-    const trimmedName = fullName.trim();
-    if (trimmedName.length < 2) {
-      setError(c.invalidName);
-      return;
-    }
-
     const phoneE164 = normalizeIndianPhone(phoneInput);
     if (!phoneE164) {
       setError(c.invalidPhone);
@@ -78,6 +86,7 @@ export function PhoneAuthPanel({
       const result = await sendPhoneOtp(phoneE164, RECAPTCHA_CONTAINER_ID);
       setConfirmation(result);
       setOtpInput('');
+      setStep('otp');
       setInfo(c.otpSentNote);
     } catch {
       setError(c.authFailed);
@@ -98,36 +107,84 @@ export function PhoneAuthPanel({
       return;
     }
 
-    const phoneE164 = normalizeIndianPhone(phoneInput);
-    if (!phoneE164) {
-      setError(c.invalidPhone);
+    setBusy(true);
+    try {
+      const user = await verifyPhoneOtp(confirmation, cleanedOtp);
+      const rawPhone = user.phoneNumber || phoneInput;
+      const phoneE164 = normalizeIndianPhone(rawPhone);
+      if (!phoneE164) {
+        setError(c.invalidPhone);
+        setBusy(false);
+        return;
+      }
+
+      const phoneHash = await hashPhoneNumber(phoneE164);
+
+      // Strict uniqueness check against users/{phoneHash}
+      const existing = await lookupPhoneProfile(phoneHash);
+      if (existing) {
+        if (existing.uid === user.uid) {
+          void touchPhoneProfileLogin(phoneHash, user.uid);
+        }
+        // Bind isolated on-device vault strictly to phoneHash
+        setActiveVaultOwner(getVaultOwnerKeyForPhone(phoneHash));
+        // Clear raw phone/OTP from component memory immediately
+        setOtpInput('');
+        setPhoneInput('');
+        onSignedIn({
+          profile: existing,
+          notice: formatExistingPhoneNotice(existing.name),
+        });
+        return;
+      }
+
+      // First-time verified phone number: collect Full Name before creating users/{phoneHash}
+      setVerifiedPhoneE164(phoneE164);
+      setVerifiedUid(user.uid);
+      setOtpInput('');
+      setPhoneInput('');
+      setStep('name');
+      setInfo(c.completeProfileSub);
+    } catch {
+      setError(c.authFailed);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateProfile = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy || !verifiedPhoneE164 || !verifiedUid) return;
+    setError(null);
+
+    const trimmedName = fullName.trim();
+    if (trimmedName.length < 2) {
+      setError(c.invalidName);
       return;
     }
 
     setBusy(true);
     try {
-      const user = await verifyPhoneOtp(confirmation, cleanedOtp);
-      const safeName = fullName.trim().slice(0, 80) || 'Citizen';
+      const resolution = await createOrResolvePhoneProfile({
+        uid: verifiedUid,
+        name: trimmedName,
+        phoneE164: verifiedPhoneE164,
+        state: selectedState,
+        lang,
+      });
 
-      // Bind local IndexedDB vault to this authenticated user's UID before loading/entering
-      setActiveVaultOwner(`uid:${user.uid}`);
+      setActiveVaultOwner(getVaultOwnerKeyForPhone(resolution.profile.phoneHash));
+      setVerifiedPhoneE164('');
+      setFullName('');
 
-      try {
-        await upsertUserProfileMeta({
-          uid: user.uid,
-          name: safeName,
-          phoneE164,
-          state: selectedState,
-          lang,
+      if (resolution.status === 'existing') {
+        onSignedIn({
+          profile: resolution.profile,
+          notice: resolution.notice,
         });
-      } catch {
-        // Non-blocking if Firestore rules restrict metadata writes temporarily
+      } else {
+        onSignedIn({ profile: resolution.profile });
       }
-
-      // Never keep raw phone/OTP in memory once verified
-      setOtpInput('');
-      setPhoneInput('');
-      onSignedIn({ uid: user.uid, name: safeName });
     } catch {
       setError(c.authFailed);
     } finally {
@@ -139,8 +196,11 @@ export function PhoneAuthPanel({
     clearRecaptcha();
     setConfirmation(null);
     setOtpInput('');
+    setVerifiedPhoneE164('');
+    setVerifiedUid('');
     setError(null);
     setInfo(null);
+    setStep('phone');
   };
 
   return (
@@ -148,22 +208,18 @@ export function PhoneAuthPanel({
       <div className="mb-phone-head">
         <div className="mb-btn-group">
           <Smartphone size={16} style={{ color: 'var(--accent2)' }} aria-hidden="true" />
-          <h3 style={{ fontSize: '1.1rem', margin: 0 }}>{c.phonePanelTitle}</h3>
+          <h2 style={{ fontSize: '1.25rem', margin: 0 }}>
+            {step === 'name' ? c.completeProfileTitle : c.mandatoryTitle}
+          </h2>
         </div>
-        <button
-          type="button"
-          className="mb-btn mb-btn-ghost"
-          onClick={onBack}
-          style={{ minHeight: 34, padding: '0 10px', fontSize: 11.5 }}
-          data-testid="phone-auth-back-btn"
-        >
-          <ArrowLeft size={13} aria-hidden="true" />
-          <span>{c.backToVaultBtn}</span>
-        </button>
+        <span className="mb-unique-badge" data-testid="unique-rule-badge">
+          <ShieldCheck size={12} aria-hidden="true" />
+          <span>{c.mandatoryBadge}</span>
+        </span>
       </div>
 
       <p className="mb-sub" style={{ margin: 0 }}>
-        {c.phonePanelSub}
+        {step === 'name' ? c.completeProfileSub : c.mandatorySub}
       </p>
 
       {!isFirebaseConfigured && (
@@ -180,28 +236,8 @@ export function PhoneAuthPanel({
         </div>
       )}
 
-      {!confirmation ? (
+      {step === 'phone' && (
         <form onSubmit={handleSendOtp} className="mb-phone-form">
-          <div>
-            <label htmlFor="js-phone-name" className="mb-label">
-              {c.fullNameLabel}
-            </label>
-            <input
-              id="js-phone-name"
-              type="text"
-              className="mb-input"
-              maxLength={80}
-              autoComplete="name"
-              placeholder={c.fullNamePlaceholder}
-              value={fullName}
-              onChange={(e) => {
-                setError(null);
-                setFullName(e.target.value);
-              }}
-              disabled={!isFirebaseConfigured || !isOnline || busy}
-            />
-          </div>
-
           <div>
             <label htmlFor="js-phone-number" className="mb-label">
               {c.phoneLabel}
@@ -237,7 +273,7 @@ export function PhoneAuthPanel({
           <button
             type="submit"
             className="mb-btn mb-btn-primary"
-            style={{ width: '100%', minHeight: 46 }}
+            style={{ width: '100%', minHeight: 48 }}
             disabled={!canSend}
             data-testid="send-otp-btn"
           >
@@ -254,7 +290,9 @@ export function PhoneAuthPanel({
             )}
           </button>
         </form>
-      ) : (
+      )}
+
+      {step === 'otp' && (
         <form onSubmit={handleVerifyOtp} className="mb-phone-form">
           {info && (
             <div className="mb-good-strip" role="status">
@@ -294,7 +332,7 @@ export function PhoneAuthPanel({
           <button
             type="submit"
             className="mb-btn mb-btn-primary"
-            style={{ width: '100%', minHeight: 46 }}
+            style={{ width: '100%', minHeight: 48 }}
             disabled={busy || otpInput.length !== 6}
             data-testid="verify-otp-btn"
           >
@@ -316,6 +354,64 @@ export function PhoneAuthPanel({
             disabled={busy}
           >
             {c.changeNumberBtn}
+          </button>
+        </form>
+      )}
+
+      {step === 'name' && (
+        <form onSubmit={handleCreateProfile} className="mb-phone-form" data-testid="complete-profile-form">
+          {info && (
+            <div className="mb-good-strip" role="status">
+              <UserCheck size={14} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+              <span>{info}</span>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="js-full-name" className="mb-label">
+              {c.fullNameLabel}
+            </label>
+            <input
+              id="js-full-name"
+              type="text"
+              className="mb-input"
+              maxLength={80}
+              autoComplete="name"
+              placeholder={c.fullNamePlaceholder}
+              value={fullName}
+              onChange={(e) => {
+                setError(null);
+                setFullName(e.target.value);
+              }}
+              disabled={busy}
+              required
+            />
+          </div>
+
+          {error && (
+            <div className="mb-bad-strip" role="alert">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            className="mb-btn mb-btn-primary"
+            style={{ width: '100%', minHeight: 48 }}
+            disabled={busy || fullName.trim().length < 2}
+            data-testid="create-unique-profile-btn"
+          >
+            {busy ? (
+              <>
+                <CoinLoader size="xs" label={c.creatingProfile} />
+                <span>{c.creatingProfile}</span>
+              </>
+            ) : (
+              <>
+                <UserCheck size={14} aria-hidden="true" />
+                <span>{c.createProfileBtn}</span>
+              </>
+            )}
           </button>
         </form>
       )}

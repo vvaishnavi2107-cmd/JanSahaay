@@ -2,21 +2,25 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Strictly owner-only non-sensitive user metadata.
-    // Raw phone numbers, Aadhaar, PAN, bank details, IFSC, OTP, PIN, CVV, and SMS text are never permitted.
-    match /users/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
+    // Strict "1 Phone Number = 1 Unique Profile" enforcement using SHA-256 phoneHash as immutable document ID.
+    // Raw phone numbers, Aadhaar, PAN, bank details, IFSC, OTP, PIN, CVV, and scam SMS text are never stored here.
+    match /users/{phoneHash} {
+      // Allow authenticated single-document lookup by phoneHash to check uniqueness, while blocking collection listing.
+      allow get: if request.auth != null;
+      allow list: if false;
 
+      // Only create if no document already exists for this phoneHash, and caller UID matches strictly.
       allow create: if request.auth != null
-        && request.auth.uid == uid
+        && phoneHash.matches('^[a-f0-9]{64}$')
+        && !exists(/databases/$(database)/documents/users/$(phoneHash))
         && request.resource.data.keys().hasOnly([
-          'name', 'phoneHash', 'state', 'lang', 'createdAt', 'lastLoginAt'
+          'uid', 'name', 'phoneHash', 'state', 'lang', 'createdAt', 'lastLoginAt'
         ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.phoneHash == phoneHash
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 80
-        && request.resource.data.phoneHash is string
-        && request.resource.data.phoneHash.matches('^[a-f0-9]{64}$')
         && request.resource.data.state is string
         && request.resource.data.state.size() >= 2
         && request.resource.data.state.size() <= 64
@@ -26,13 +30,15 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.lastLoginAt == request.time;
 
+      // Only owner can update non-identifying fields; uid, phoneHash, and createdAt are immutable.
       allow update: if request.auth != null
-        && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly([
-          'name', 'phoneHash', 'state', 'lang', 'createdAt', 'lastLoginAt'
-        ])
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == resource.data.uid
         && request.resource.data.phoneHash == resource.data.phoneHash
         && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.keys().hasOnly([
+          'uid', 'name', 'phoneHash', 'state', 'lang', 'createdAt', 'lastLoginAt'
+        ])
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 80

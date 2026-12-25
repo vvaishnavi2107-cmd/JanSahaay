@@ -14,6 +14,7 @@ import {
   getDoc,
   getFirestore,
   increment,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -25,13 +26,32 @@ export interface PublicStats {
   totalSchemeChecks: number;
 }
 
-export interface FirebaseUserMetaInput {
+export interface VerifiedPhoneProfile {
+  uid: string;
+  name: string;
+  phoneHash: string;
+  state: string;
+  lang: string;
+}
+
+export interface CreatePhoneProfileInput {
   uid: string;
   name: string;
   phoneE164: string;
   state: string;
   lang: string;
 }
+
+export type PhoneProfileResolution =
+  | {
+      status: 'existing';
+      profile: VerifiedPhoneProfile;
+      notice: string;
+    }
+  | {
+      status: 'created';
+      profile: VerifiedPhoneProfile;
+    };
 
 function readEnv(key: string): string {
   const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
@@ -77,8 +97,8 @@ export const firebaseAuth = authInstance;
 export const firebaseDb = dbInstance;
 
 /**
- * Normalizes a 10-digit Indian mobile number into strict E.164 format (+91XXXXXXXXXX).
- * Returns null if the input is not a valid Indian mobile number.
+ * Normalizes an Indian mobile number strictly into E.164 format (+91XXXXXXXXXX).
+ * Returns null if the input is not a valid 10-digit Indian mobile number.
  */
 export function normalizeIndianPhone(raw: string): string | null {
   const digits = raw.replace(/\D/g, '');
@@ -94,7 +114,8 @@ export function normalizeIndianPhone(raw: string): string | null {
 }
 
 /**
- * SHA-256 hash of a normalized phone number so raw phone digits are never stored in Firestore.
+ * SHA-256 hash of a normalized E.164 phone number so raw phone digits are never stored in Firestore.
+ * Used as the immutable Firestore document ID in `users/{phoneHash}` and as the local vault scope key.
  */
 export async function hashPhoneNumber(phoneE164: string): Promise<string> {
   const normalized = phoneE164.replace(/\s+/g, '').trim();
@@ -103,6 +124,21 @@ export async function hashPhoneNumber(phoneE164: string): Promise<string> {
   return Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
+}
+
+/**
+ * Builds the clear duplicate-phone notice shown when logging into an existing profile.
+ */
+export function formatExistingPhoneNotice(existingName: string): string {
+  const safeName = existingName.trim() || 'Citizen';
+  return `This phone number is already registered as ${safeName}. One profile per phone number is allowed.`;
+}
+
+/**
+ * Derives the isolated IndexedDB vault owner key bound to the verified phoneHash.
+ */
+export function getVaultOwnerKeyForPhone(phoneHash: string): string {
+  return `phone:${phoneHash}`;
 }
 
 let recaptchaInstance: RecaptchaVerifier | null = null;
@@ -160,26 +196,83 @@ export async function verifyPhoneOtp(
   return credential.user;
 }
 
-/**
- * Stores strictly non-sensitive metadata under users/{uid}.
- * Never stores Aadhaar, PAN, bank details, raw phone numbers, or SMS text.
- * Increments stats/public.totalUsers atomically on first sign-up.
- */
-export async function upsertUserProfileMeta(input: FirebaseUserMetaInput): Promise<{
-  isNewUser: boolean;
-}> {
-  if (!dbInstance) return { isNewUser: false };
+function mapDocToProfile(phoneHash: string, data: Record<string, unknown>): VerifiedPhoneProfile {
+  return {
+    uid: typeof data.uid === 'string' ? data.uid : '',
+    name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'Citizen',
+    phoneHash,
+    state: typeof data.state === 'string' && data.state.trim() ? data.state.trim() : 'Karnataka',
+    lang: typeof data.lang === 'string' && data.lang.trim() ? data.lang.trim() : 'en',
+  };
+}
 
+/**
+ * Checks whether `users/{phoneHash}` already exists in Firestore.
+ * Never modifies existing records.
+ */
+export async function lookupPhoneProfile(
+  phoneHash: string
+): Promise<VerifiedPhoneProfile | null> {
+  if (!dbInstance) return null;
+  const userRef = doc(dbInstance, 'users', phoneHash);
+  const snap = await getDoc(userRef);
+  if (!snap.exists()) return null;
+  return mapDocToProfile(phoneHash, snap.data() as Record<string, unknown>);
+}
+
+/**
+ * Updates `lastLoginAt` ONLY if the caller owns the existing document (`uid` matches).
+ * Never alters `name`, `uid`, `phoneHash`, or `createdAt`.
+ */
+export async function touchPhoneProfileLogin(phoneHash: string, uid: string): Promise<void> {
+  if (!dbInstance || !uid) return;
+  try {
+    const userRef = doc(dbInstance, 'users', phoneHash);
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return;
+    const data = snap.data() as Record<string, unknown>;
+    if (data.uid === uid) {
+      await updateDoc(userRef, { lastLoginAt: serverTimestamp() });
+    }
+  } catch {
+    // Non-blocking login timestamp refresh
+  }
+}
+
+/**
+ * Atomically enforces "1 Phone Number = 1 Unique Profile" using `users/{phoneHash}` as doc ID.
+ * - If `users/{phoneHash}` ALREADY exists: returns `{ status: 'existing', profile, notice }`
+ *   without overwriting `name` or `uid`.
+ * - If `users/{phoneHash}` does NOT exist: creates the document with
+ *   `{ uid, name, phoneHash, state, lang, createdAt, lastLoginAt }` and increments `stats/public.totalUsers`.
+ */
+export async function createOrResolvePhoneProfile(
+  input: CreatePhoneProfileInput
+): Promise<PhoneProfileResolution> {
   const safeName = input.name.trim().slice(0, 80) || 'Citizen';
   const safeState = input.state.trim().slice(0, 64) || 'Karnataka';
   const safeLang = input.lang.trim().slice(0, 8) || 'en';
   const phoneHash = await hashPhoneNumber(input.phoneE164);
 
-  const userRef = doc(dbInstance, 'users', input.uid);
-  const existing = await getDoc(userRef);
+  if (!dbInstance) {
+    throw new Error('Firestore is not configured.');
+  }
 
-  if (!existing.exists()) {
-    await setDoc(userRef, {
+  const userRef = doc(dbInstance, 'users', phoneHash);
+
+  const result = await runTransaction<PhoneProfileResolution>(dbInstance, async (tx) => {
+    const snap = await tx.get(userRef);
+    if (snap.exists()) {
+      const existingProfile = mapDocToProfile(phoneHash, snap.data() as Record<string, unknown>);
+      return {
+        status: 'existing',
+        profile: existingProfile,
+        notice: formatExistingPhoneNotice(existingProfile.name),
+      };
+    }
+
+    tx.set(userRef, {
+      uid: input.uid,
       name: safeName,
       phoneHash,
       state: safeState,
@@ -188,23 +281,30 @@ export async function upsertUserProfileMeta(input: FirebaseUserMetaInput): Promi
       lastLoginAt: serverTimestamp(),
     });
 
-    // Atomically increment public counter on first sign-up
+    return {
+      status: 'created',
+      profile: {
+        uid: input.uid,
+        name: safeName,
+        phoneHash,
+        state: safeState,
+        lang: safeLang,
+      },
+    };
+  });
+
+  if (result.status === 'created') {
     const statsRef = doc(dbInstance, 'stats', 'public');
     try {
       await setDoc(statsRef, { totalUsers: increment(1) }, { merge: true });
     } catch {
-      // Do not block sign-in if counter rules restrict anonymous bootstrap
+      // Do not block sign-in if counter rules restrict initial creation
     }
-    return { isNewUser: true };
+  } else if (result.profile.uid === input.uid) {
+    void touchPhoneProfileLogin(phoneHash, input.uid);
   }
 
-  await updateDoc(userRef, {
-    name: safeName,
-    state: safeState,
-    lang: safeLang,
-    lastLoginAt: serverTimestamp(),
-  });
-  return { isNewUser: false };
+  return result;
 }
 
 export async function incrementSchemeCheckCount(): Promise<void> {

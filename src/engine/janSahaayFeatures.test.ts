@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import ttsHandler, { SARVAM_LANG_MAP } from '../../api/tts';
 import { AUTH_VOICE_COPY } from '../data/authVoiceCopy';
 import type { LangCode } from '../data/langMeta';
 import { UI_COPY } from '../i18n';
 import { formatConversationalText } from './ttsClient';
-import { hashPhoneNumber, normalizeIndianPhone } from '../lib/firebase';
+import {
+  formatExistingPhoneNotice,
+  getVaultOwnerKeyForPhone,
+  hashPhoneNumber,
+  normalizeIndianPhone,
+} from '../lib/firebase';
 
 const ALL_LANGS: LangCode[] = ['en', 'hi', 'kn', 'te', 'ta', 'mr', 'bn', 'gu', 'ml', 'pa'];
 
@@ -108,4 +114,27 @@ test('api/tts returns 503 graceful fallback when SARVAM_API_KEY is unset', async
   } finally {
     if (prev !== undefined) process.env.SARVAM_API_KEY = prev;
   }
+});
+
+test('formatExistingPhoneNotice and getVaultOwnerKeyForPhone enforce 1-phone = 1-profile messaging and isolation', () => {
+  const notice = formatExistingPhoneNotice('Asha Devi');
+  assert.equal(
+    notice,
+    'This phone number is already registered as Asha Devi. One profile per phone number is allowed.'
+  );
+  assert.equal(formatExistingPhoneNotice('   ').includes('Citizen'), true);
+  assert.equal(getVaultOwnerKeyForPhone('abc123'), 'phone:abc123');
+});
+
+test('firestore.rules enforces users/{phoneHash} uniqueness, immutability, and no deletes', () => {
+  const rules = fs.readFileSync('firestore.rules', 'utf8');
+  assert.ok(rules.includes('match /users/{phoneHash}'));
+  assert.ok(rules.includes('allow get: if request.auth != null;'));
+  assert.ok(rules.includes('allow list: if false;'));
+  assert.ok(rules.includes('!exists(/databases/$(database)/documents/users/$(phoneHash))'));
+  assert.ok(rules.includes('request.resource.data.uid == request.auth.uid'));
+  assert.ok(rules.includes('resource.data.uid == request.auth.uid'));
+  assert.ok(rules.includes('request.resource.data.uid == resource.data.uid'));
+  assert.ok(rules.includes('request.resource.data.phoneHash == resource.data.phoneHash'));
+  assert.ok(rules.includes('allow delete: if false;'));
 });
