@@ -7,6 +7,7 @@ import {
   clearRecaptcha,
   createOrResolvePhoneProfile,
   formatExistingPhoneNotice,
+  getFriendlyAuthError,
   getVaultOwnerKeyForPhone,
   hashPhoneNumber,
   isFirebaseConfigured,
@@ -63,7 +64,7 @@ export function PhoneAuthPanel({
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      clearRecaptcha();
+      clearRecaptcha(RECAPTCHA_CONTAINER_ID);
     };
   }, []);
 
@@ -88,8 +89,8 @@ export function PhoneAuthPanel({
       setOtpInput('');
       setStep('otp');
       setInfo(c.otpSentNote);
-    } catch {
-      setError(c.authFailed);
+    } catch (err) {
+      setError(getFriendlyAuthError(err, c.authFailed));
     } finally {
       setBusy(false);
     }
@@ -145,8 +146,8 @@ export function PhoneAuthPanel({
       setPhoneInput('');
       setStep('name');
       setInfo(c.completeProfileSub);
-    } catch {
-      setError(c.authFailed);
+    } catch (err) {
+      setError(getFriendlyAuthError(err, c.authFailed));
     } finally {
       setBusy(false);
     }
@@ -185,15 +186,15 @@ export function PhoneAuthPanel({
       } else {
         onSignedIn({ profile: resolution.profile });
       }
-    } catch {
-      setError(c.authFailed);
+    } catch (err) {
+      setError(getFriendlyAuthError(err, c.authFailed));
     } finally {
       setBusy(false);
     }
   };
 
   const handleChangeNumber = () => {
-    clearRecaptcha();
+    clearRecaptcha(RECAPTCHA_CONTAINER_ID);
     setConfirmation(null);
     setOtpInput('');
     setVerifiedPhoneE164('');
@@ -418,16 +419,9 @@ export function PhoneAuthPanel({
 
       <div id={RECAPTCHA_CONTAINER_ID} aria-hidden="true" />
 
-      <div className="mb-inner-box" style={{ display: 'flex', gap: 8, fontSize: 11.5 }}>
-        <ShieldCheck
-          size={14}
-          style={{ color: 'var(--accent2)', flexShrink: 0, marginTop: 2 }}
-          aria-hidden="true"
-        />
-        <span className="mb-meta" style={{ margin: 0 }}>
-          {c.privacyNote}
-        </span>
-      </div>
+      <p className="mb-meta" style={{ margin: 0, textAlign: 'center', fontSize: 11 }}>
+        {c.privacyNote}
+      </p>
     </div>
   );
 }

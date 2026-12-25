@@ -8,6 +8,7 @@ import { UI_COPY } from '../i18n';
 import { formatConversationalText } from './ttsClient';
 import {
   formatExistingPhoneNotice,
+  getFriendlyAuthError,
   getVaultOwnerKeyForPhone,
   hashPhoneNumber,
   normalizeIndianPhone,
@@ -137,4 +138,24 @@ test('firestore.rules enforces users/{phoneHash} uniqueness, immutability, and n
   assert.ok(rules.includes('request.resource.data.uid == resource.data.uid'));
   assert.ok(rules.includes('request.resource.data.phoneHash == resource.data.phoneHash'));
   assert.ok(rules.includes('allow delete: if false;'));
+});
+
+test('getFriendlyAuthError maps Firebase Phone Auth error codes cleanly', () => {
+  assert.match(
+    getFriendlyAuthError({ code: 'auth/invalid-verification-code' }, 'fallback'),
+    /Incorrect OTP/i
+  );
+  assert.match(
+    getFriendlyAuthError({ code: 'auth/unauthorized-domain' }, 'fallback'),
+    /authorized/i
+  );
+  assert.match(
+    getFriendlyAuthError({ code: 'auth/operation-not-allowed' }, 'fallback'),
+    /not enabled/i
+  );
+  assert.match(
+    getFriendlyAuthError({ code: 'auth/billing-not-enabled' }, 'fallback'),
+    /SMS delivery/i
+  );
+  assert.equal(getFriendlyAuthError({ code: 'unknown' }, 'fallback'), 'fallback');
 });

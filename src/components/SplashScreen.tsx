@@ -13,7 +13,7 @@ interface SplashScreenProps {
 
 type SplashStage = 'opening' | 'reveal';
 
-const OPENING_BEAT_MS = 2200;
+const OPENING_BEAT_MS = 2300;
 
 export function SplashScreen({
   copy,
@@ -21,22 +21,13 @@ export function SplashScreen({
   onOpenLanguagePicker,
   onSkip,
 }: SplashScreenProps) {
-  const [stage, setStage] = useState<SplashStage>(() => {
-    if (typeof window === 'undefined') return 'opening';
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    return reduced ? 'reveal' : 'opening';
-  });
+  // Always play the intro sequence on every fresh load. Users can tap Skip anytime.
+  const [stage, setStage] = useState<SplashStage>('opening');
   const [unlocking, setUnlocking] = useState(false);
   const [unlockTarget, setUnlockTarget] = useState<'app' | 'lang' | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    if (motionQuery?.matches) {
-      setStage('reveal');
-      return;
-    }
-
     const revealTimer = window.setTimeout(() => {
       setStage('reveal');
     }, OPENING_BEAT_MS);
@@ -69,7 +60,7 @@ export function SplashScreen({
       role="region"
       aria-label="JanSahaay opening animation"
     >
-      {/* Subtle Top-Right Skip Control during the opening beat */}
+      {/* Subtle Top-Right Skip Control */}
       {!isRevealed && !unlocking && (
         <button
           type="button"
@@ -82,12 +73,12 @@ export function SplashScreen({
         </button>
       )}
 
-      {/* Full-Screen Artwork + Pulsing Golden Aura */}
+      {/* Full-Screen Wireframe Hands Artwork + Pulsing Golden Aura */}
       <div className="splash-stage" aria-hidden="true">
         <div className={`splash-aura ${isRevealed ? 'is-dimmed' : ''}`} />
         <div className={`splash-artwork-layer ${isRevealed ? 'is-dimmed' : ''}`}>
           <img
-            src="/splash-hands.png?v=4"
+            src="/splash-hands.png?v=5"
             alt=""
             className="splash-artwork"
             decoding="async"
@@ -98,16 +89,16 @@ export function SplashScreen({
         <div className="splash-vignette" />
       </div>
 
-      {/* Stage 1 (0.0s – 2.2s): Centered Spinning 3D Golden Coin over Artwork */}
+      {/* Stage 1 (0.0s – 2.3s): Centered Spinning 3D Golden Coin over Full-Bleed Artwork */}
       <div
         className={`splash-opening-coin ${isRevealed ? 'is-hidden' : ''}`}
         aria-hidden={isRevealed}
         data-testid="splash-opening-coin"
       >
-        <CoinLoader size="lg" label="Loading JanSahaay" />
+        <CoinLoader size="lg" label={copy.brand} />
       </div>
 
-      {/* Stage 2 (2.2s+): Brand Lockup (with 3D coin) + Entry Card over 0.28 Dimmed Artwork */}
+      {/* Stage 2 (2.3s+): Minimal Brand Lockup & Entry Actions over Dimmed Artwork */}
       <div
         className={`splash-reveal ${isRevealed ? 'visible' : ''}`}
         aria-hidden={!isRevealed}
@@ -119,63 +110,45 @@ export function SplashScreen({
           <p className="splash-brand-tagline">{copy.tagline}</p>
         </div>
 
-        <section className="splash-entry-card" aria-label={copy.brand}>
-          <div className="splash-entry-kicker">
-            <span>{copy.splash.kicker1}</span>
-            <span aria-hidden="true">·</span>
-            <span>{copy.splash.kicker2}</span>
-            <span aria-hidden="true">·</span>
-            <span>{copy.splash.kicker3}</span>
-          </div>
+        <div className="splash-minimal-actions">
+          <button
+            type="button"
+            className="splash-btn-gold"
+            onClick={() => handleEnterClick('app')}
+            disabled={unlocking || !isRevealed}
+          >
+            {unlocking && unlockTarget === 'app' ? (
+              <>
+                <CoinLoader size="xs" label={copy.splash.opening} />
+                <span>{copy.splash.opening}</span>
+              </>
+            ) : (
+              <>
+                <span>{copy.splash.enterBtn}</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </>
+            )}
+          </button>
 
-          <p className="splash-entry-copy">{copy.splash.body}</p>
-
-          <div className="splash-entry-actions">
-            <button
-              type="button"
-              className="splash-btn-gold"
-              onClick={() => handleEnterClick('app')}
-              disabled={unlocking || !isRevealed}
-            >
-              {unlocking && unlockTarget === 'app' ? (
-                <>
-                  <CoinLoader size="xs" label={copy.splash.opening} />
-                  <span>{copy.splash.opening}</span>
-                </>
-              ) : (
-                <>
-                  <span>{copy.splash.enterBtn}</span>
-                  <ArrowRight size={15} aria-hidden="true" />
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              className="splash-btn-outline"
-              onClick={() => handleEnterClick('lang')}
-              disabled={unlocking || !isRevealed}
-            >
-              {unlocking && unlockTarget === 'lang' ? (
-                <>
-                  <CoinLoader size="xs" label={copy.splash.loadingLangs} />
-                  <span>{copy.splash.loadingLangs}</span>
-                </>
-              ) : (
-                <>
-                  <Globe size={15} aria-hidden="true" />
-                  <span>{copy.splash.chooseLang}</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <div className="splash-entry-foot">
-            <span>{copy.splash.foot1}</span>
-            <span aria-hidden="true">·</span>
-            <span>{copy.splash.foot2}</span>
-          </div>
-        </section>
+          <button
+            type="button"
+            className="splash-btn-outline"
+            onClick={() => handleEnterClick('lang')}
+            disabled={unlocking || !isRevealed}
+          >
+            {unlocking && unlockTarget === 'lang' ? (
+              <>
+                <CoinLoader size="xs" label={copy.splash.loadingLangs} />
+                <span>{copy.splash.loadingLangs}</span>
+              </>
+            ) : (
+              <>
+                <Globe size={15} aria-hidden="true" />
+                <span>{copy.splash.chooseLang}</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
