@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "my_benefits",
-  "short_name": "my_benefits",
-  "description": "Privacy-first, offline-only Direct Benefit Transfer (DBT) and Indian government scheme assistant.",
+  "name": "JanSahaay",
+  "short_name": "JanSahaay",
+  "description": "JanSahaay — Bridging the gap in Direct Benefit Transfer. Privacy-first hybrid DBT and Indian government scheme assistant.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

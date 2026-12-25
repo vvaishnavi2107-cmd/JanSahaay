@@ -14,11 +14,12 @@ interface SchemesTabProps {
   copy: AppCopy;
   lang: LangCode;
   profile: UserProfile | null;
+  onSchemeCheck?: () => void;
 }
 
 const ALL_SCHEMES = schemesData as SchemeEntry[];
 
-export function SchemesTab({ copy, lang, profile }: SchemesTabProps) {
+export function SchemesTab({ copy, lang, profile, onSchemeCheck }: SchemesTabProps) {
   const [filter, setFilter] = useState<'matched' | 'all'>(() => (profile ? 'matched' : 'all'));
   const [checking, setChecking] = useState(false);
 
@@ -33,6 +34,7 @@ export function SchemesTab({ copy, lang, profile }: SchemesTabProps) {
 
   const handleRefresh = () => {
     if (checking) return;
+    onSchemeCheck?.();
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduced) return;
     setChecking(true);

@@ -73,7 +73,7 @@ export function PaymentTab({ copy, lang, profile, history, onSaveCheck }: Paymen
     if (!dataUrl) return;
     const link = document.createElement('a');
     link.href = dataUrl;
-    link.download = 'my_benefits_csc_bank_action_card.png';
+    link.download = 'jansahaay_csc_bank_action_card.png';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

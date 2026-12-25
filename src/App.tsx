@@ -4,11 +4,13 @@ import {
   FileText,
   Globe,
   Lock,
+  LogOut,
   MessageSquare,
   Moon,
   ShieldAlert,
   Sun,
   User,
+  Users,
   Wallet,
 } from 'lucide-react';
 import {
@@ -18,12 +20,22 @@ import {
   getProfile,
   getScamScans,
   saveProfile,
+  setActiveVaultOwner,
   type PaymentCheckRecord,
   type ScamScanRecord,
   type UserProfile,
 } from './db';
+import { getAuthVoiceCopy } from './data/authVoiceCopy';
 import { getLangMeta, type LangCode } from './data/langMeta';
 import { UI_COPY, getCopy } from './i18n';
+import {
+  fetchPublicStats,
+  incrementSchemeCheckCount,
+  isFirebaseConfigured,
+  signOutFirebase,
+  subscribeFirebaseAuth,
+  type PublicStats,
+} from './lib/firebase';
 import { LANG_STORAGE_KEY, THEME_STORAGE_KEY } from './engine/vaultAuth';
 import {
   getStoredState,
@@ -85,8 +97,11 @@ export function App() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<PaymentCheckRecord[]>([]);
   const [scamHistory, setScamHistory] = useState<ScamScanRecord[]>([]);
+  const [authUser, setAuthUser] = useState<{ uid: string; name: string } | null>(null);
+  const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
 
   const copy = getCopy(lang);
+  const authCopy = getAuthVoiceCopy(lang);
   const langMeta = getLangMeta(lang);
   const workspaceOpen = unlocked || isGuest;
 
@@ -127,10 +142,35 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (!isFirebaseConfigured) return;
+    let active = true;
+    void fetchPublicStats().then((stats) => {
+      if (active && stats) setPublicStats(stats);
+    });
+    const unsub = subscribeFirebaseAuth((fbUser) => {
+      if (!active) return;
+      if (fbUser) {
+        setActiveVaultOwner(`uid:${fbUser.uid}`);
+        setAuthUser((prev) =>
+          prev && prev.uid === fbUser.uid
+            ? prev
+            : { uid: fbUser.uid, name: fbUser.displayName || 'Citizen' }
+        );
+      } else {
+        setAuthUser(null);
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, []);
+
+  useEffect(() => {
     if (unlocked && !isGuest) {
       void loadLocalVault();
     }
-  }, [unlocked, isGuest, loadLocalVault]);
+  }, [unlocked, isGuest, authUser?.uid, loadLocalVault]);
 
   const handleSaveProfile = async (data: Omit<UserProfile, 'id' | 'updatedAt'>) => {
     const saved = await saveProfile(data);
@@ -153,18 +193,47 @@ export function App() {
   };
 
   const handleLock = () => {
+    if (authUser) {
+      void signOutFirebase();
+    }
+    setActiveVaultOwner('local');
+    setAuthUser(null);
     setUnlocked(false);
     setIsGuest(false);
+    setProfile(null);
+    setPaymentHistory([]);
+    setScamHistory([]);
     setActiveTab('profile');
   };
 
   const handleUnlocked = () => {
+    setActiveVaultOwner('local');
+    setAuthUser(null);
     setIsGuest(false);
     setUnlocked(true);
     setActiveTab('profile');
   };
 
+  const handlePhoneSignedIn = (user: { uid: string; name: string }) => {
+    setActiveVaultOwner(`uid:${user.uid}`);
+    setAuthUser(user);
+    setIsGuest(false);
+    setUnlocked(true);
+    setActiveTab('profile');
+    void fetchPublicStats().then((stats) => {
+      if (stats) setPublicStats(stats);
+    });
+  };
+
+  const handleSchemeCheck = () => {
+    if (authUser) {
+      void incrementSchemeCheckCount();
+    }
+  };
+
   const handleEnterGuest = () => {
+    setActiveVaultOwner('local');
+    setAuthUser(null);
     setUnlocked(false);
     setIsGuest(true);
     setProfile(null);
@@ -239,7 +308,10 @@ export function App() {
       {!workspaceOpen ? (
         <LocalVaultLock
           copy={copy}
+          lang={lang}
+          selectedState={selectedState}
           onUnlocked={handleUnlocked}
+          onPhoneSignedIn={handlePhoneSignedIn}
           onEnterGuest={handleEnterGuest}
         />
       ) : (
@@ -265,6 +337,22 @@ export function App() {
               </button>
 
               <div className="mb-header-actions">
+                {publicStats && publicStats.totalUsers > 0 && (
+                  <span className="mb-stats-badge" data-testid="live-stats-badge">
+                    <Users size={12} aria-hidden="true" />
+                    <span>
+                      {publicStats.totalUsers.toLocaleString()} {authCopy.citizensAssisted}
+                    </span>
+                  </span>
+                )}
+
+                {authUser && (
+                  <span className="mb-user-badge" data-testid="signed-in-user-badge">
+                    <User size={12} aria-hidden="true" />
+                    <span>{authUser.name}</span>
+                  </span>
+                )}
+
                 <button
                   type="button"
                   className="mb-btn mb-btn-ghost"
@@ -300,11 +388,27 @@ export function App() {
                   type="button"
                   className="mb-btn mb-btn-ghost"
                   onClick={handleLock}
-                  aria-label={isGuest ? copy.vaultRecovery.guestUnlockBtn : copy.header.lock}
+                  aria-label={
+                    isGuest
+                      ? copy.vaultRecovery.guestUnlockBtn
+                      : authUser
+                        ? authCopy.signOutBtn
+                        : copy.header.lock
+                  }
                   data-testid="header-lock-btn"
                 >
-                  <Lock size={13} aria-hidden="true" />
-                  <span>{isGuest ? copy.vaultRecovery.guestUnlockBtn : copy.header.lock}</span>
+                  {authUser ? (
+                    <LogOut size={13} aria-hidden="true" />
+                  ) : (
+                    <Lock size={13} aria-hidden="true" />
+                  )}
+                  <span>
+                    {isGuest
+                      ? copy.vaultRecovery.guestUnlockBtn
+                      : authUser
+                        ? authCopy.signOutBtn
+                        : copy.header.lock}
+                  </span>
                 </button>
               </div>
             </header>
@@ -432,7 +536,12 @@ export function App() {
               )}
 
               {activeTab === 'schemes' && (
-                <SchemesTab copy={copy} lang={lang} profile={isGuest ? null : profile} />
+                <SchemesTab
+                  copy={copy}
+                  lang={lang}
+                  profile={isGuest ? null : profile}
+                  onSchemeCheck={handleSchemeCheck}
+                />
               )}
 
               {activeTab === 'payment' && (
@@ -482,6 +591,18 @@ export function App() {
 
               {activeTab === 'chat' && <ChatbotTab copy={copy} lang={lang} />}
             </main>
+
+            <footer className="mb-footer-bar">
+              <span>{copy.brand} · {copy.tagline}</span>
+              {publicStats && publicStats.totalUsers > 0 && (
+                <span className="mb-stats-badge">
+                  <Users size={12} aria-hidden="true" />
+                  <span>
+                    {publicStats.totalUsers.toLocaleString()} {authCopy.citizensAssisted}
+                  </span>
+                </span>
+              )}
+            </footer>
           </div>
         </div>
       )}

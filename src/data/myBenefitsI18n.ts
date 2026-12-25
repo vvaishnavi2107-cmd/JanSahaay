@@ -108,9 +108,9 @@ export interface MyBenefitsCopy {
 }
 
 const EN_COPY: MyBenefitsCopy = {
-  brand: 'my_benefits',
-  tagline: 'Private offline DBT & government scheme guide',
-  privacyLine: 'Offline-only vault · Never enter Aadhaar, PAN, bank account, IFSC, OTP, PIN, or CVV',
+  brand: 'JanSahaay',
+  tagline: 'Bridging the gap in Direct Benefit Transfer',
+  privacyLine: 'Hybrid private vault · Never enter Aadhaar, PAN, bank account, IFSC, OTP, PIN, or CVV',
   tabs: {
     profile: 'My Profile',
     schemes: 'Eligible Schemes',
@@ -133,7 +133,7 @@ const EN_COPY: MyBenefitsCopy = {
     unlockSub: 'Enter your 6-digit local access code to view your saved profile and check history.',
     notice: 'No SMS server used — this code locks your profile locally on this device only.',
     savedConfirm: 'I have noted this code',
-    enterBtn: 'Save & Open MyBenefits',
+    enterBtn: 'Save & Open JanSahaay',
     unlockBtn: 'Unlock Vault',
     unlocking: 'Unlocking vault...',
     resetBtn: 'Reset Local Vault',
@@ -210,14 +210,14 @@ const EN_COPY: MyBenefitsCopy = {
     clearBtn: 'Clear Chat',
     sensitiveCleared: 'For your safety, sensitive details (Aadhaar, PAN, IFSC, bank account, OTP, PIN, or CVV) were immediately cleared and never stored.',
     you: 'You',
-    assistant: 'MyBenefits Guide',
+    assistant: 'JanSahaay Guide',
   },
 };
 
 const HI_COPY: MyBenefitsCopy = {
-  brand: 'my_benefits',
-  tagline: 'निजी ऑफलाइन डीबीटी एवं सरकारी योजना मार्गदर्शक',
-  privacyLine: 'पूरी तरह ऑफलाइन · आधार, पैन, बैंक खाता, आईएफएससी, ओटीपी, पिन या सीवीवी कभी न डालें',
+  brand: 'JanSahaay',
+  tagline: 'डायरेक्ट बेनिफिट ट्रांसफर में भरोसेमंद सेतु',
+  privacyLine: 'हाइब्रिड निजी वॉल्ट · आधार, पैन, बैंक खाता, आईएफएससी, ओटीपी, पिन या सीवीवी कभी न डालें',
   tabs: {
     profile: 'मेरी प्रोफाइल',
     schemes: 'पात्र योजनाएं',
@@ -317,7 +317,7 @@ const HI_COPY: MyBenefitsCopy = {
     clearBtn: 'चैट साफ करें',
     sensitiveCleared: 'आपकी सुरक्षा के लिए संवेदनशील जानकारी (आधार, पैन, आईएफएससी, बैंक खाता, ओटीपी, पिन या सीवीवी) तुरंत हटा दी गई।',
     you: 'आप',
-    assistant: 'माईबेनिफिट्स गाइड',
+    assistant: 'JanSahaay गाइड',
   },
 };
 

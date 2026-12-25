@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronUp, Eye, KeyRound, Lock, RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, KeyRound, Lock, RotateCcw, Smartphone } from 'lucide-react';
 import { clearAllLocalData } from '../db';
+import type { LangCode } from '../data/langMeta';
+import { getAuthVoiceCopy } from '../data/authVoiceCopy';
 import type { ResolvedAppCopy } from '../i18n';
 import {
   RECOVERY_QUESTION_IDS,
@@ -18,17 +20,29 @@ import {
 } from '../engine/vaultAuth';
 import { CoinLoader } from './CoinLoader';
 import { GlassCard } from './GlassCard';
+import { PhoneAuthPanel } from './PhoneAuthPanel';
 
 interface LocalVaultLockProps {
   copy: ResolvedAppCopy;
+  lang: LangCode;
+  selectedState: string;
   onUnlocked: () => void;
+  onPhoneSignedIn: (user: { uid: string; name: string }) => void;
   onEnterGuest: () => void;
 }
 
-type VaultView = 'setup' | 'unlock' | 'reset-code';
+type VaultView = 'setup' | 'unlock' | 'reset-code' | 'phone';
 
-export function LocalVaultLock({ copy, onUnlocked, onEnterGuest }: LocalVaultLockProps) {
+export function LocalVaultLock({
+  copy,
+  lang,
+  selectedState,
+  onUnlocked,
+  onPhoneSignedIn,
+  onEnterGuest,
+}: LocalVaultLockProps) {
   const vr = copy.vaultRecovery;
+  const ac = getAuthVoiceCopy(lang);
   const [storedHash, setStoredHash] = useState<string | null>(() => getStoredLockHash());
   const [recoveryConfig, setRecoveryConfig] = useState<StoredRecoveryConfig | null>(() =>
     getStoredRecoveryConfig()
@@ -175,18 +189,24 @@ export function LocalVaultLock({ copy, onUnlocked, onEnterGuest }: LocalVaultLoc
   };
 
   const headingTitle =
-    view === 'setup'
-      ? copy.lock.setupTitle
-      : view === 'reset-code'
-        ? vr.newCodeTitle
-        : copy.lock.unlockTitle;
+    view === 'phone'
+      ? ac.phonePanelTitle
+      : view === 'setup'
+        ? copy.lock.setupTitle
+        : view === 'reset-code'
+          ? vr.newCodeTitle
+          : copy.lock.unlockTitle;
 
   const headingSub =
-    view === 'setup'
-      ? copy.lock.setupSub
-      : view === 'reset-code'
-        ? vr.newCodeSub
-        : copy.lock.unlockSub;
+    view === 'phone'
+      ? ac.phonePanelSub
+      : view === 'setup'
+        ? copy.lock.setupSub
+        : view === 'reset-code'
+          ? vr.newCodeSub
+          : copy.lock.unlockSub;
+
+  const returnFromPhoneView: VaultView = storedHash ? 'unlock' : 'setup';
 
   return (
     <div className="mb-vault-root" role="main" aria-label={headingTitle}>
@@ -201,15 +221,26 @@ export function LocalVaultLock({ copy, onUnlocked, onEnterGuest }: LocalVaultLoc
 
         <GlassCard>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div>
-              <h2 style={{ fontSize: '1.35rem' }}>{headingTitle}</h2>
-              <p className="mb-sub">{headingSub}</p>
-            </div>
+            {view === 'phone' ? (
+              <PhoneAuthPanel
+                lang={lang}
+                selectedState={selectedState}
+                onSignedIn={onPhoneSignedIn}
+                onBack={() => setView(returnFromPhoneView)}
+              />
+            ) : (
+              <>
+                <div>
+                  <h2 style={{ fontSize: '1.35rem' }}>{headingTitle}</h2>
+                  <p className="mb-sub">{headingSub}</p>
+                </div>
 
-            <div className="mb-inner-box" style={{ display: 'flex', gap: 10, fontSize: 12 }}>
-              <Lock size={15} style={{ color: 'var(--accent2)', flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
-              <span>{copy.lock.notice}</span>
-            </div>
+                <div className="mb-inner-box" style={{ display: 'flex', gap: 10, fontSize: 12 }}>
+                  <Lock size={15} style={{ color: 'var(--accent2)', flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+                  <span>{copy.lock.notice}</span>
+                </div>
+              </>
+            )}
 
             {view === 'setup' && (
               <>
@@ -535,6 +566,39 @@ export function LocalVaultLock({ copy, onUnlocked, onEnterGuest }: LocalVaultLoc
                       </div>
                     </div>
                   )}
+                </div>
+              </>
+            )}
+
+            {(view === 'setup' || view === 'unlock') && (
+              <>
+                <div className="mb-or-divider">
+                  <span>{vr.orLabel}</span>
+                </div>
+                <div className="mb-auth-quick-actions">
+                  <button
+                    type="button"
+                    className="mb-btn"
+                    style={{ width: '100%' }}
+                    onClick={() => {
+                      setError(null);
+                      setView('phone');
+                    }}
+                    data-testid="open-phone-auth-btn"
+                  >
+                    <Smartphone size={14} aria-hidden="true" />
+                    <span>{ac.phoneSignInBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mb-btn mb-btn-ghost"
+                    style={{ width: '100%' }}
+                    onClick={onEnterGuest}
+                    data-testid="quick-guest-btn"
+                  >
+                    <Eye size={14} aria-hidden="true" />
+                    <span>{vr.guestBtn}</span>
+                  </button>
                 </div>
               </>
             )}

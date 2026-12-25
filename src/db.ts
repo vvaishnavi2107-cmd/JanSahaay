@@ -15,7 +15,8 @@ export type IncomeBand =
 export type RationCardType = 'aay' | 'phh_bpl' | 'apl' | 'none';
 
 export interface UserProfile {
-  id: 'current';
+  id: string; // 'current' for offline local vault, or 'uid:<firebaseUid>' for isolated Phone OTP profiles
+  ownerKey?: string;
   fullName: string;
   dob: string; // YYYY-MM-DD
   state: string;
@@ -38,6 +39,7 @@ export interface UserProfile {
 
 export interface PaymentCheckRecord {
   id?: number;
+  ownerKey?: string;
   createdAt: string;
   schemeName: string;
   applicationDate: string;
@@ -52,6 +54,7 @@ export interface PaymentCheckRecord {
 
 export interface ScamScanRecord {
   id?: number;
+  ownerKey?: string;
   createdAt: string;
   redactedPreview: string; // Sensitive IDs ALWAYS stripped before storing
   riskScore: number;
@@ -60,13 +63,47 @@ export interface ScamScanRecord {
   hadSensitiveRedacted: boolean;
 }
 
+export interface TtsCacheRecord {
+  key: string;
+  audioBase64: string;
+  mimeType: string;
+  cachedAt: number;
+}
+
+// Keep existing DB name & store names intact so saved offline vaults keep working seamlessly.
 const DB_NAME = 'my_benefits_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_PROFILE = 'profile';
 const STORE_PAYMENTS = 'payment_checks';
 const STORE_SCAMS = 'scam_scans';
+const STORE_TTS_CACHE = 'tts_cache';
+const TTS_TTL_MS = 24 * 60 * 60 * 1000;
 
+let activeOwnerKey = 'local';
 let dbPromise: Promise<IDBDatabase> | null = null;
+
+/**
+ * Binds subsequent IndexedDB reads/writes to either the default offline vault ('local')
+ * or an authenticated user's isolated vault ('uid:<firebaseUid>').
+ */
+export function setActiveVaultOwner(ownerKey: string): void {
+  activeOwnerKey = ownerKey.trim() || 'local';
+}
+
+export function getActiveVaultOwner(): string {
+  return activeOwnerKey;
+}
+
+function getProfileStorageKey(): string {
+  return activeOwnerKey === 'local' ? 'current' : activeOwnerKey;
+}
+
+function matchesActiveOwner(recordOwnerKey: string | undefined): boolean {
+  if (activeOwnerKey === 'local') {
+    return !recordOwnerKey || recordOwnerKey === 'local';
+  }
+  return recordOwnerKey === activeOwnerKey;
+}
 
 function openDatabase(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
@@ -90,6 +127,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_SCAMS)) {
         db.createObjectStore(STORE_SCAMS, { keyPath: 'id', autoIncrement: true });
       }
+      if (!db.objectStoreNames.contains(STORE_TTS_CACHE)) {
+        db.createObjectStore(STORE_TTS_CACHE, { keyPath: 'key' });
+      }
     };
 
     request.onsuccess = () => {
@@ -110,11 +150,14 @@ function openDatabase(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
-export async function saveProfile(profile: Omit<UserProfile, 'id' | 'updatedAt'>): Promise<UserProfile> {
+export async function saveProfile(
+  profile: Omit<UserProfile, 'id' | 'updatedAt' | 'ownerKey'>
+): Promise<UserProfile> {
   const db = await openDatabase();
   const record: UserProfile = {
     ...profile,
-    id: 'current',
+    id: getProfileStorageKey(),
+    ownerKey: activeOwnerKey,
     updatedAt: new Date().toISOString(),
   };
 
@@ -130,19 +173,26 @@ export async function saveProfile(profile: Omit<UserProfile, 'id' | 'updatedAt'>
 
 export async function getProfile(): Promise<UserProfile | null> {
   const db = await openDatabase();
+  const key = getProfileStorageKey();
   return new Promise<UserProfile | null>((resolve, reject) => {
     const tx = db.transaction(STORE_PROFILE, 'readonly');
-    const req = tx.objectStore(STORE_PROFILE).get('current');
+    const req = tx.objectStore(STORE_PROFILE).get(key);
     req.onsuccess = () => resolve((req.result as UserProfile | undefined) ?? null);
     req.onerror = () => reject(req.error ?? new Error('Failed to read profile.'));
   });
 }
 
-export async function addPaymentCheck(entry: Omit<PaymentCheckRecord, 'id'>): Promise<number> {
+export async function addPaymentCheck(
+  entry: Omit<PaymentCheckRecord, 'id' | 'ownerKey'>
+): Promise<number> {
   const db = await openDatabase();
+  const scoped: Omit<PaymentCheckRecord, 'id'> = {
+    ...entry,
+    ownerKey: activeOwnerKey,
+  };
   return new Promise<number>((resolve, reject) => {
     const tx = db.transaction(STORE_PAYMENTS, 'readwrite');
-    const req = tx.objectStore(STORE_PAYMENTS).add(entry);
+    const req = tx.objectStore(STORE_PAYMENTS).add(scoped);
     req.onsuccess = () => resolve(Number(req.result));
     req.onerror = () => reject(req.error ?? new Error('Failed to store payment check.'));
   });
@@ -154,7 +204,9 @@ export async function getPaymentChecks(): Promise<PaymentCheckRecord[]> {
     const tx = db.transaction(STORE_PAYMENTS, 'readonly');
     const req = tx.objectStore(STORE_PAYMENTS).getAll();
     req.onsuccess = () => {
-      const list = (req.result as PaymentCheckRecord[] | undefined) ?? [];
+      const list = ((req.result as PaymentCheckRecord[] | undefined) ?? []).filter((r) =>
+        matchesActiveOwner(r.ownerKey)
+      );
       list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       resolve(list);
     };
@@ -162,11 +214,17 @@ export async function getPaymentChecks(): Promise<PaymentCheckRecord[]> {
   });
 }
 
-export async function addScamScan(entry: Omit<ScamScanRecord, 'id'>): Promise<number> {
+export async function addScamScan(
+  entry: Omit<ScamScanRecord, 'id' | 'ownerKey'>
+): Promise<number> {
   const db = await openDatabase();
+  const scoped: Omit<ScamScanRecord, 'id'> = {
+    ...entry,
+    ownerKey: activeOwnerKey,
+  };
   return new Promise<number>((resolve, reject) => {
     const tx = db.transaction(STORE_SCAMS, 'readwrite');
-    const req = tx.objectStore(STORE_SCAMS).add(entry);
+    const req = tx.objectStore(STORE_SCAMS).add(scoped);
     req.onsuccess = () => resolve(Number(req.result));
     req.onerror = () => reject(req.error ?? new Error('Failed to store scam scan.'));
   });
@@ -178,7 +236,9 @@ export async function getScamScans(): Promise<ScamScanRecord[]> {
     const tx = db.transaction(STORE_SCAMS, 'readonly');
     const req = tx.objectStore(STORE_SCAMS).getAll();
     req.onsuccess = () => {
-      const list = (req.result as ScamScanRecord[] | undefined) ?? [];
+      const list = ((req.result as ScamScanRecord[] | undefined) ?? []).filter((r) =>
+        matchesActiveOwner(r.ownerKey)
+      );
       list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       resolve(list);
     };
@@ -186,19 +246,67 @@ export async function getScamScans(): Promise<ScamScanRecord[]> {
   });
 }
 
+export async function getCachedTtsAudio(key: string): Promise<TtsCacheRecord | null> {
+  try {
+    const db = await openDatabase();
+    return await new Promise<TtsCacheRecord | null>((resolve) => {
+      const tx = db.transaction(STORE_TTS_CACHE, 'readonly');
+      const req = tx.objectStore(STORE_TTS_CACHE).get(key);
+      req.onsuccess = () => {
+        const rec = req.result as TtsCacheRecord | undefined;
+        if (!rec || Date.now() - rec.cachedAt > TTS_TTL_MS) {
+          resolve(null);
+          return;
+        }
+        resolve(rec);
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function putCachedTtsAudio(
+  key: string,
+  audioBase64: string,
+  mimeType: string
+): Promise<void> {
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_TTS_CACHE, 'readwrite');
+      const store = tx.objectStore(STORE_TTS_CACHE);
+      store.put({
+        key,
+        audioBase64,
+        mimeType,
+        cachedAt: Date.now(),
+      } satisfies TtsCacheRecord);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {
+    // Ignore cache write errors in restricted storage contexts
+  }
+}
+
 export async function clearAllLocalData(): Promise<void> {
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction([STORE_PROFILE, STORE_PAYMENTS, STORE_SCAMS], 'readwrite');
+      const tx = db.transaction(
+        [STORE_PROFILE, STORE_PAYMENTS, STORE_SCAMS, STORE_TTS_CACHE],
+        'readwrite'
+      );
       tx.objectStore(STORE_PROFILE).clear();
       tx.objectStore(STORE_PAYMENTS).clear();
       tx.objectStore(STORE_SCAMS).clear();
+      tx.objectStore(STORE_TTS_CACHE).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to clear local database.'));
     });
   } catch {
-    // Fallback to deleting DB directly if opening failed
     if (typeof indexedDB !== 'undefined') {
       await new Promise<void>((resolve) => {
         const del = indexedDB.deleteDatabase(DB_NAME);

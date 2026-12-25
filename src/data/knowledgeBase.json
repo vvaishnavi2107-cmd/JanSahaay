@@ -66,9 +66,9 @@
   {
     "id": "privacy_lock",
     "keywords": ["safe", "offline", "data", "vault", "lock", "aadhaar", "pan", "password", "सुरक्षित", "ऑफलाइन", "लॉक", "आधार", "पैन"],
-    "questionEn": "Does MyBenefits send my profile or messages to any server?",
-    "answerEn": "No. MyBenefits runs 100% offline inside your browser using local IndexedDB storage and a SHA-256 hashed 6-digit access code. It never asks for Aadhaar, PAN, bank account numbers, IFSC, OTPs, PINs, or CVVs.",
-    "questionHi": "क्या माईबेनिफिट्स मेरी जानकारी किसी सर्वर पर भेजता है?",
-    "answerHi": "नहीं। माईबेनिफिट्स पूरी तरह आपके ब्राउज़र में ऑफलाइन चलता है और सारा डेटा केवल आपके डिवाइस के लोकल डेटाबेस में सुरक्षित रहता है। यह कभी भी आधार, पैन, बैंक खाता, आईएफएससी, ओटीपी या पिन नहीं मांगता।"
+    "questionEn": "Does JanSahaay send my profile or messages to any server?",
+    "answerEn": "No sensitive profile fields or scam texts are sent to any server. JanSahaay stores your profile locally in IndexedDB behind a hashed 6-digit code or optional Phone OTP sign-in (only a SHA-256 phone hash, name, state, and language are kept). Optional natural voice uses a private server proxy without saving your text. JanSahaay never asks for Aadhaar, PAN, bank account numbers, IFSC, OTPs, PINs, or CVVs.",
+    "questionHi": "क्या JanSahaay मेरी जानकारी किसी सर्वर पर भेजता है?",
+    "answerHi": "आपकी संवेदनशील प्रोफाइल या संदेश किसी सर्वर पर नहीं भेजे जाते। JanSahaay आपकी जानकारी को केवल आपके डिवाइस के लोकल डेटाबेस (IndexedDB) में सुरक्षित रखता है। वैकल्पिक फ़ोन साइन-इन में केवल नाम, राज्य, भाषा और फ़ोन नंबर का SHA-256 हैश सेव होता है। यह कभी भी आधार, पैन, बैंक खाता, आईएफएससी, ओटीपी या पिन नहीं मांगता।"
   }
 ]

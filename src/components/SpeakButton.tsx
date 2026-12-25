@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Square, Volume2 } from 'lucide-react';
+import { Loader2, Square, Volume2 } from 'lucide-react';
 import type { LangCode } from '../data/langMeta';
+import { getAuthVoiceCopy } from '../data/authVoiceCopy';
 import {
-  getAvailableVoices,
-  pickBestVoice,
-  speakText,
-  stopSpeaking,
-  subscribeActiveSpeech,
-  subscribeVoicesChanged,
-} from '../engine/speechHelper';
+  speakConversational,
+  stopConversational,
+  subscribeActiveAudio,
+  subscribeLoadingAudio,
+} from '../engine/ttsClient';
 
 interface SpeakButtonProps {
   id: string;
@@ -32,52 +31,46 @@ export function SpeakButton({
   ariaLabel,
 }: SpeakButtonProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => getAvailableVoices());
+  const [loadingId, setLoadingId] = useState<string | null>(null);
   const [missingNote, setMissingNote] = useState(false);
 
+  const authCopy = getAuthVoiceCopy(lang);
+
   useEffect(() => {
-    const unsubSpeech = subscribeActiveSpeech(setActiveId);
-    const unsubVoices = subscribeVoicesChanged(setVoices);
+    const unsubActive = subscribeActiveAudio(setActiveId);
+    const unsubLoading = subscribeLoadingAudio(setLoadingId);
     return () => {
-      unsubSpeech();
-      unsubVoices();
+      unsubActive();
+      unsubLoading();
     };
   }, []);
 
   useEffect(() => {
-    // Reset inline missing-voice warning when switching language
     setMissingNote(false);
   }, [lang]);
 
   const isSpeaking = activeId === id;
+  const isLoading = loadingId === id && !isSpeaking;
 
   const handleClick = () => {
-    if (isSpeaking) {
-      stopSpeaking();
-      return;
-    }
-
-    const currentVoices = voices.length > 0 ? voices : getAvailableVoices();
-    const hasSynth = typeof window !== 'undefined' && 'speechSynthesis' in window;
-    if (!hasSynth) {
-      setMissingNote(true);
-      return;
-    }
-
-    // If browser exposes voices and none match this regional language, show inline note
-    const matched = pickBestVoice(currentVoices, lang);
-    if (currentVoices.length > 0 && !matched) {
-      stopSpeaking();
-      setMissingNote(true);
+    if (isSpeaking || isLoading) {
+      stopConversational();
       return;
     }
 
     setMissingNote(false);
-    const result = speakText(id, text, lang);
-    if (result === 'no-voice' || result === 'unsupported') {
-      setMissingNote(true);
-    }
+    void speakConversational(id, text, lang).then((res) => {
+      if (res.status === 'no-voice' || res.status === 'unsupported') {
+        setMissingNote(true);
+      }
+    });
   };
+
+  const label = isLoading
+    ? authCopy.loadingVoice
+    : isSpeaking
+      ? stopLabel
+      : listenLabel;
 
   return (
     <span className="mb-speak-wrap">
@@ -85,15 +78,22 @@ export function SpeakButton({
         type="button"
         className={`mb-btn mb-btn-ghost ${compact ? 'mb-speak-compact' : ''}`}
         onClick={handleClick}
-        aria-label={ariaLabel ?? `${isSpeaking ? stopLabel : listenLabel}`}
+        aria-label={ariaLabel ?? label}
         aria-pressed={isSpeaking}
+        aria-busy={isLoading}
       >
-        {isSpeaking ? (
+        {isLoading ? (
+          <Loader2
+            size={compact ? 11 : 12}
+            className="mb-speak-spin"
+            aria-hidden="true"
+          />
+        ) : isSpeaking ? (
           <Square size={compact ? 11 : 12} aria-hidden="true" />
         ) : (
           <Volume2 size={compact ? 12 : 13} aria-hidden="true" />
         )}
-        <span>{isSpeaking ? stopLabel : listenLabel}</span>
+        <span>{label}</span>
       </button>
 
       {missingNote && (

@@ -67,7 +67,7 @@ export function SplashScreen({
       data-testid="splash-screen"
       data-stage={stage}
       role="region"
-      aria-label="my_benefits opening animation"
+      aria-label="JanSahaay opening animation"
     >
       {/* Subtle Top-Right Skip Control during the opening beat */}
       {!isRevealed && !unlocking && (
@@ -104,7 +104,7 @@ export function SplashScreen({
         aria-hidden={isRevealed}
         data-testid="splash-opening-coin"
       >
-        <CoinLoader size="lg" label="Loading my_benefits" />
+        <CoinLoader size="lg" label="Loading JanSahaay" />
       </div>
 
       {/* Stage 2 (2.2s+): Brand Lockup (with 3D coin) + Entry Card over 0.28 Dimmed Artwork */}

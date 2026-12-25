@@ -178,7 +178,7 @@ const RATION_LABELS: Record<RationCardType, string> = {
 export function formatSafeProfileReport(profile: UserProfile): string {
   const age = calculateAgeFromDob(profile.dob);
   const lines = [
-    '=== MyBenefits Safe Profile Summary ===',
+    '=== JanSahaay Safe Profile Summary ===',
     `Name: ${profile.fullName || 'Not provided'}`,
     `Age: ${age !== null ? `${age} years` : 'Not calculated'}`,
     `State / UT: ${profile.state || 'Not provided'}`,
