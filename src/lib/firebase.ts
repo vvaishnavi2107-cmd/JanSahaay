@@ -53,9 +53,7 @@ export type PhoneProfileResolution =
       profile: VerifiedPhoneProfile;
     };
 
-function readEnv(key: string): string {
-  const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
-  const val = meta.env?.[key];
+function cleanEnv(val: string | undefined): string {
   if (typeof val !== 'string') return '';
   const trimmed = val.trim();
   if (!trimmed || trimmed.startsWith('MY_') || trimmed.includes('YOUR_')) return '';
@@ -63,12 +61,11 @@ function readEnv(key: string): string {
 }
 
 const FIREBASE_CONFIG = {
-  apiKey: readEnv('VITE_FIREBASE_API_KEY'),
-  authDomain: readEnv('VITE_FIREBASE_AUTH_DOMAIN'),
-  projectId: readEnv('VITE_FIREBASE_PROJECT_ID'),
-  appId: readEnv('VITE_FIREBASE_APP_ID'),
+  apiKey: cleanEnv(import.meta.env.VITE_FIREBASE_API_KEY),
+  authDomain: cleanEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN),
+  projectId: cleanEnv(import.meta.env.VITE_FIREBASE_PROJECT_ID),
+  appId: cleanEnv(import.meta.env.VITE_FIREBASE_APP_ID),
 };
-
 export const isFirebaseConfigured = Boolean(
   FIREBASE_CONFIG.apiKey &&
     FIREBASE_CONFIG.authDomain &&
