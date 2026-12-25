@@ -140,7 +140,7 @@ export function getVaultOwnerKeyForPhone(phoneHash: string): string {
 
 let recaptchaInstance: RecaptchaVerifier | null = null;
 
-export function clearRecaptcha(): void {
+export function clearRecaptcha(containerId?: string): void {
   if (recaptchaInstance) {
     try {
       recaptchaInstance.clear();
@@ -149,13 +149,17 @@ export function clearRecaptcha(): void {
     }
     recaptchaInstance = null;
   }
+  if (containerId && typeof document !== 'undefined') {
+    const el = document.getElementById(containerId);
+    if (el) el.innerHTML = '';
+  }
 }
 
 export function createInvisibleRecaptcha(containerId: string): RecaptchaVerifier {
   if (!authInstance) {
     throw new Error('Firebase Auth is not configured.');
   }
-  clearRecaptcha();
+  clearRecaptcha(containerId);
   recaptchaInstance = new RecaptchaVerifier(authInstance, containerId, {
     size: 'invisible',
   });
