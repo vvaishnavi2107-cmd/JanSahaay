@@ -3,13 +3,13 @@ import { Eye, KeyRound, Lock, Phone, ShieldQuestion } from 'lucide-react';
 import type { LangCode } from '../data/langMeta';
 import type { CivicLang } from '../data/civicSchemes';
 import { getCivicTabCopy } from '../data/civicTabCopy';
+import { getAccountExtraCopy } from '../data/accountI18n';
 import { getAuthVoiceCopy } from '../data/authVoiceCopy';
 import {
   getStoredLockHash,
   getStoredRecoveryConfig,
   verifyAccessCode,
   verifyRecoveryAnswer,
-  type RecoveryQuestionId,
 } from '../engine/vaultAuth';
 import type { ResolvedAppCopy } from '../i18n';
 import { CoinLoader } from './CoinLoader';
@@ -30,18 +30,6 @@ interface LocalVaultLockProps {
   showSkipPreview?: boolean;
 }
 
-const QUESTION_LABELS: Record<RecoveryQuestionId, string> = {
-  first_school: 'What was the name of your first school?',
-  favorite_place: 'What is your favorite place or village?',
-  childhood_nickname: 'What was your childhood nickname?',
-  mothers_maiden_place: 'Where is your mother’s hometown?',
-};
-
-/**
- * Unlock / Login screen.
- * No static coin sits above JanSahaay — the spinning 3D coin shows ONLY while verifying async actions.
- * Supports Phone OTP (+91) AND offline 4/6-digit PIN + Security Question unlock.
- */
 export function LocalVaultLock({
   copy,
   lang,
@@ -53,8 +41,14 @@ export function LocalVaultLock({
   initialMode,
   showSkipPreview = true,
 }: LocalVaultLockProps) {
+  const effectiveCivicLang: CivicLang =
+    civicLang ??
+    ((lang === 'en' || lang === 'hi' || lang === 'kn' || lang === 'ta' || lang === 'te' || lang === 'mr' || lang === 'bn'
+      ? lang
+      : 'en') as CivicLang);
   const ac = getAuthVoiceCopy(lang);
-  const lc = getCivicTabCopy(civicLang ?? ((lang === 'en' || lang === 'hi' || lang === 'kn' || lang === 'ta' || lang === 'te' || lang === 'mr' || lang === 'bn' ? lang : 'en') as CivicLang)).lock;
+  const lc = getCivicTabCopy(effectiveCivicLang).lock;
+  const ax = getAccountExtraCopy(effectiveCivicLang);
   const lockHash = getStoredLockHash();
   const recoveryConfig = getStoredRecoveryConfig();
   const hasLocalUnlock = Boolean(lockHash);
@@ -195,8 +189,8 @@ export function LocalVaultLock({
                 >
                   {verifying ? (
                     <>
-                      <CoinLoader size="xs" label="Checking PIN" />
-                      <span>Unlocking...</span>
+                      <CoinLoader size="xs" label={ax.checkingPin} />
+                      <span>{ax.unlocking}</span>
                     </>
                   ) : (
                     <>
@@ -224,7 +218,7 @@ export function LocalVaultLock({
               <form onSubmit={handleQuestionSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6 }}>
-                    {QUESTION_LABELS[recoveryConfig.questionId]}
+                    {ax.questions[recoveryConfig.questionId]}
                   </div>
                   <input
                     type="text"
@@ -248,8 +242,8 @@ export function LocalVaultLock({
                 >
                   {verifying ? (
                     <>
-                      <CoinLoader size="xs" label="Checking answer" />
-                      <span>Verifying...</span>
+                      <CoinLoader size="xs" label={ax.checkingAnswer} />
+                      <span>{ax.verifying}</span>
                     </>
                   ) : (
                     <span>{lc.verifyUnlock}</span>
@@ -261,6 +255,7 @@ export function LocalVaultLock({
             {mode === 'phone' && (
               <PhoneAuthPanel
                 lang={lang}
+                civicLang={effectiveCivicLang}
                 selectedState={selectedState}
                 onSignedIn={onPhoneSignedIn}
               />

@@ -3,11 +3,14 @@ import { ExternalLink } from 'lucide-react';
 import { getCivicTabCopy } from '../data/civicTabCopy';
 import { getLocalizedScheme } from '../data/civicSchemeTranslations';
 import {
+  buildLocalizedHelpDeskChecklist,
+  getGuideAriaLabel,
+  getLocalizedCpgramsSteps,
+  getLocalizedRtiGuidance,
+} from '../data/guideI18n';
+import {
   CIVIC_SCHEMES,
-  CPGRAMS_STEPS,
-  RTI_GUIDANCE,
   SCHEME_BY_ID,
-  buildHelpDeskChecklist,
   type CivicLang,
   type CivicSchemeId,
 } from '../data/civicSchemes';
@@ -23,7 +26,9 @@ export function GuideTab({ lang, progress, onToggleStep }: GuideTabProps) {
   const [schemeId, setSchemeId] = useState<CivicSchemeId>('ignoaps');
   const tc = getCivicTabCopy(lang).guide;
   const scheme = SCHEME_BY_ID[schemeId];
-  const steps = buildHelpDeskChecklist(scheme);
+  const steps = buildLocalizedHelpDeskChecklist(scheme, lang);
+  const cpgramsSteps = getLocalizedCpgramsSteps(lang);
+  const rtiGuidance = getLocalizedRtiGuidance(lang);
   const doneSet = new Set(progress[schemeId] ?? []);
   const pct = Math.round((doneSet.size / steps.length) * 100);
   const guideAudioText = `${getLocalizedScheme(scheme, lang).name}. ${steps
@@ -71,7 +76,7 @@ export function GuideTab({ lang, progress, onToggleStep }: GuideTabProps) {
         </div>
       </section>
 
-      <section className="cv-card" aria-label="11-step checklist">
+      <section className="cv-card" aria-label={getGuideAriaLabel(lang)}>
         {steps.map((s) => {
           const checked = doneSet.has(s.step);
           return (
@@ -105,7 +110,7 @@ export function GuideTab({ lang, progress, onToggleStep }: GuideTabProps) {
         <section className="cv-card">
           <h2 className="cv-card-title">{tc.cpgramsTitle}</h2>
           <ol style={{ margin: '10px 0 12px', paddingLeft: 18, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.55 }}>
-            {CPGRAMS_STEPS.map((line) => (
+            {cpgramsSteps.map((line) => (
               <li key={line} style={{ marginBottom: 6 }}>{line}</li>
             ))}
           </ol>
@@ -123,7 +128,7 @@ export function GuideTab({ lang, progress, onToggleStep }: GuideTabProps) {
         <section className="cv-card">
           <h2 className="cv-card-title">{tc.rtiTitle}</h2>
           <ul style={{ margin: '10px 0 12px', paddingLeft: 18, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.55 }}>
-            {RTI_GUIDANCE.map((line) => (
+            {rtiGuidance.map((line) => (
               <li key={line} style={{ marginBottom: 6 }}>{line}</li>
             ))}
           </ul>

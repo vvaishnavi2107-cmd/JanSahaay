@@ -4,6 +4,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { getCopy } from './i18n';
 import type { LangCode } from './data/langMeta';
 import { getCivicLangOption, getCivicStrings } from './data/civicI18n';
+import { getAccountExtraCopy } from './data/accountI18n';
 import type { CivicLang, CivicSchemeId } from './data/civicSchemes';
 import { firebaseDb, signOutFirebase } from './lib/firebase';
 import { clearLockHash, clearRecoveryConfig, getStoredLockHash } from './engine/vaultAuth';
@@ -464,7 +465,7 @@ export function App() {
           className="cv-modal-backdrop no-print"
           role="dialog"
           aria-modal="true"
-          aria-label="Sign in with Phone"
+          aria-label={getAccountExtraCopy(civic.lang).signInModalLabel}
           data-testid="phone-signin-modal"
         >
           <div className="cv-modal">
@@ -472,7 +473,7 @@ export function App() {
               <button
                 type="button"
                 className="cv-btn cv-btn-sm cv-btn-ghost"
-                aria-label="Close sign in"
+                aria-label={getAccountExtraCopy(civic.lang).closeSignInLabel}
                 onClick={() => setPhoneModalOpen(false)}
               >
                 <X size={18} />
@@ -480,6 +481,7 @@ export function App() {
             </div>
             <PhoneAuthPanel
               lang={authLang}
+              civicLang={civic.lang}
               selectedState={civic.profile.state}
               onSignedIn={handlePhoneSignedIn}
             />

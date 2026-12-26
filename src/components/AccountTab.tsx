@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { CIVIC_LANG_OPTIONS, getCivicStrings } from '../data/civicI18n';
 import { getCivicTabCopy } from '../data/civicTabCopy';
+import { getAccountExtraCopy } from '../data/accountI18n';
 import type { CivicLang } from '../data/civicSchemes';
 import type { AboutYouProfile } from '../engine/civicEligibility';
 import {
@@ -41,13 +42,6 @@ interface AccountTabProps {
   onDeleteAll: () => void;
 }
 
-const QUESTION_LABELS: Record<RecoveryQuestionId, string> = {
-  first_school: 'What was the name of your first school?',
-  favorite_place: 'What is your favorite place or village?',
-  childhood_nickname: 'What was your childhood nickname?',
-  mothers_maiden_place: 'Where is your mother’s hometown?',
-};
-
 export function AccountTab({
   state,
   onUpdateProfile,
@@ -63,13 +57,13 @@ export function AccountTab({
 }: AccountTabProps) {
   const strings = getCivicStrings(state.lang);
   const tc = getCivicTabCopy(state.lang).account;
+  const ax = getAccountExtraCopy(state.lang);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmText, setConfirmText] = useState('');
   const [exportDone, setExportDone] = useState(false);
 
   // Local PIN + Security Question state
   const [hasPin, setHasPin] = useState(() => Boolean(getStoredLockHash()));
-  const [hasQuestion, setHasQuestion] = useState(() => Boolean(getStoredRecoveryConfig()));
   const [pinDraft, setPinDraft] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [questionId, setQuestionId] = useState<RecoveryQuestionId>(
@@ -102,27 +96,26 @@ export function AccountTab({
     e.preventDefault();
     setSecurityMsg(null);
     if (!isValidLocalPin(pinDraft)) {
-      setSecurityMsg({ tone: 'bad', text: 'Enter a 4-digit or 6-digit numeric PIN.' });
+      setSecurityMsg({ tone: 'bad', text: ax.invalidPin });
       return;
     }
     if (pinDraft !== pinConfirm) {
-      setSecurityMsg({ tone: 'bad', text: 'PINs do not match. Please re-enter.' });
+      setSecurityMsg({ tone: 'bad', text: ax.pinMismatch });
       return;
     }
     try {
       await setPinAndRecovery(pinDraft, questionId, answerDraft);
       setHasPin(true);
-      if (answerDraft.trim()) setHasQuestion(true);
       onSetLocalLockEnabled(true);
       setPinDraft('');
       setPinConfirm('');
       setAnswerDraft('');
       setSecurityMsg({
         tone: 'good',
-        text: 'Offline PIN saved on this device. You can unlock without SMS/OTP anytime.',
+        text: ax.pinSaved,
       });
     } catch {
-      setSecurityMsg({ tone: 'bad', text: 'Could not save PIN on this browser.' });
+      setSecurityMsg({ tone: 'bad', text: ax.pinSaveFailed });
     }
   };
 
@@ -130,9 +123,8 @@ export function AccountTab({
     clearLockHash();
     clearRecoveryConfig();
     setHasPin(false);
-    setHasQuestion(false);
     onSetLocalLockEnabled(false);
-    setSecurityMsg({ tone: 'good', text: 'Offline PIN lock removed.' });
+    setSecurityMsg({ tone: 'good', text: ax.pinRemoved });
   };
 
   return (
@@ -260,7 +252,7 @@ export function AccountTab({
             >
               {RECOVERY_QUESTION_IDS.map((qid) => (
                 <option key={qid} value={qid}>
-                  {QUESTION_LABELS[qid]}
+                  {ax.questions[qid]}
                 </option>
               ))}
             </select>
@@ -271,7 +263,7 @@ export function AccountTab({
               id="sec-a"
               type="text"
               className="cv-input"
-              placeholder="SHA-256"
+              placeholder={ax.answerPlaceholder}
               value={answerDraft}
               onChange={(e) => setAnswerDraft(e.target.value)}
               data-testid="security-answer-input"

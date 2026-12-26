@@ -1,10 +1,14 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
 import {
   RecaptchaVerifier,
+  createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPhoneNumber,
   signOut,
+  updateProfile,
   type Auth,
   type ConfirmationResult,
   type User,
@@ -161,10 +165,26 @@ export function getFriendlyAuthError(err: unknown, fallback: string): string {
       return 'SMS limit reached for today. Please try again later.';
     case 'auth/captcha-check-failed':
       return 'Verification check failed. Please refresh and try again.';
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/wrong-password':
+      return 'Incorrect password. Please try again or reset it.';
+    case 'auth/invalid-credential':
+      return 'Invalid email or password. Please check and try again.';
+    case 'auth/user-not-found':
+      return 'No account found with that email. Try creating an account.';
+    case 'auth/email-already-in-use':
+      return 'An account already exists with this email. Try signing in instead.';
+    case 'auth/weak-password':
+      return 'Password is too weak. Use at least 6 characters.';
+    case 'auth/missing-password':
+      return 'Please enter your password.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled.';
     case 'auth/unauthorized-domain':
-      return 'This domain is not yet allowed for phone sign-in in Firebase Console.';
+      return 'This domain is not yet allowed for sign-in in Firebase Console.';
     case 'auth/operation-not-allowed':
-      return 'Phone sign-in is not enabled in Firebase Authentication yet.';
+      return 'This sign-in method is not enabled in Firebase Authentication yet.';
     case 'auth/network-request-failed':
       return 'Could not reach the sign-in service. Check your internet connection.';
     default: {
@@ -172,6 +192,54 @@ export function getFriendlyAuthError(err: unknown, fallback: string): string {
       return fallback;
     }
   }
+}
+
+export async function hashEmailAddress(email: string): Promise<string> {
+  const normalized = email.trim().toLowerCase();
+  const data = new TextEncoder().encode(`jansahaay_email_v1:${normalized}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export function getVaultOwnerKeyForEmail(emailHash: string): string {
+  return `email:${emailHash}`;
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<User> {
+  if (!authInstance) {
+    throw new Error('Firebase Auth is not configured.');
+  }
+  const credential = await signInWithEmailAndPassword(authInstance, email.trim(), password);
+  return credential.user;
+}
+
+export async function createAccountWithEmail(
+  email: string,
+  password: string,
+  fullName: string
+): Promise<User> {
+  if (!authInstance) {
+    throw new Error('Firebase Auth is not configured.');
+  }
+  const credential = await createUserWithEmailAndPassword(authInstance, email.trim(), password);
+  const trimmedName = fullName.trim();
+  if (trimmedName) {
+    try {
+      await updateProfile(credential.user, { displayName: trimmedName });
+    } catch {
+      // Non-blocking displayName update
+    }
+  }
+  return credential.user;
+}
+
+export async function sendEmailPasswordReset(email: string): Promise<void> {
+  if (!authInstance) {
+    throw new Error('Firebase Auth is not configured.');
+  }
+  await sendPasswordResetEmail(authInstance, email.trim());
 }
 
 export function clearRecaptcha(containerId?: string): void {

@@ -18,6 +18,13 @@ import { getLocalizedScheme } from '../data/civicSchemeTranslations';
 import { getCivicTabCopy } from '../data/civicTabCopy';
 import { translateMissingPrompt } from '../data/eligibilityMissingI18n';
 import {
+  buildLocalizedHelpDeskChecklist,
+  getLocalizedCpgramsSteps,
+  getLocalizedRtiGuidance,
+} from '../data/guideI18n';
+import { getAccountExtraCopy } from '../data/accountI18n';
+import { getEmailAuthCopy } from '../data/emailAuthI18n';
+import {
   GEMINI_TTS_LANG_MAP,
   SARVAM_LANG_MAP,
   isSupportedTtsLang,
@@ -390,5 +397,35 @@ test('Payment Check causes and complaint letters localize into all 7 non-English
     assert.equal(draft.blocked, false);
     assert.ok(draft.letter.length > 80, `Expected full complaint letter in ${code}`);
     assert.ok(!draft.letter.includes('Respected Sir / Madam'), `Expected localized letter in ${code}`);
+  }
+});
+
+test('Help Desk Guide 11 steps, CPGRAMS, RTI, Account, and Email auth copy localize into all 7 non-English languages', () => {
+  const enScheme = CIVIC_SCHEMES[0];
+  const enSteps = buildLocalizedHelpDeskChecklist(enScheme, 'en');
+  assert.equal(enSteps.length, 11);
+
+  for (const code of CIVIC_LANG_CODES.filter((c) => c !== 'en')) {
+    const steps = buildLocalizedHelpDeskChecklist(enScheme, code);
+    assert.equal(steps.length, 11, `Expected 11 steps in ${code}`);
+    for (let i = 0; i < 11; i++) {
+      assert.notEqual(steps[i].title, enSteps[i].title, `Step ${i + 1} title untranslated in ${code}`);
+      assert.notEqual(steps[i].detail, enSteps[i].detail, `Step ${i + 1} detail untranslated in ${code}`);
+    }
+    assert.equal(getLocalizedCpgramsSteps(code).length, 5);
+    assert.equal(getLocalizedRtiGuidance(code).length, 4);
+    assert.notEqual(getLocalizedCpgramsSteps(code)[0], getLocalizedCpgramsSteps('en')[0]);
+    assert.notEqual(getLocalizedRtiGuidance(code)[0], getLocalizedRtiGuidance('en')[0]);
+
+    const ax = getAccountExtraCopy(code);
+    assert.notEqual(ax.questions.first_school, getAccountExtraCopy('en').questions.first_school);
+    assert.notEqual(ax.pinSaved, getAccountExtraCopy('en').pinSaved);
+
+    const ec = getEmailAuthCopy(code);
+    assert.notEqual(ec.tabPhone, getEmailAuthCopy('en').tabPhone);
+    assert.notEqual(ec.tabEmail, getEmailAuthCopy('en').tabEmail);
+    assert.notEqual(ec.signInBtn, getEmailAuthCopy('en').signInBtn);
+    assert.notEqual(ec.createAccountBtn, getEmailAuthCopy('en').createAccountBtn);
+    assert.notEqual(ec.forgotPasswordLink, getEmailAuthCopy('en').forgotPasswordLink);
   }
 });
