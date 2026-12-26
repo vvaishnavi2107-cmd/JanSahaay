@@ -335,3 +335,60 @@ test('All eligibility missing prompts are translated across all 7 non-English la
     }
   }
 });
+
+test('Payment Check causes and complaint letters localize into all 7 non-English languages', () => {
+  const enDiag = diagnosePaymentDelay(
+    {
+      schemeId: 'ignoaps',
+      appliedDate: '2026-01-01',
+      lastPaidDate: '',
+      statusText: 'approved_unpaid',
+      biometricFailed: false,
+      ekycDone: 'unsure',
+      aadhaarBankSeeded: 'unsure',
+      bankInactiveOrMerged: false,
+      nameMismatchFlag: false,
+      nameMismatchNote: '',
+    },
+    new Date('2026-05-01T00:00:00'),
+    'en'
+  );
+
+  for (const code of CIVIC_LANG_CODES.filter((c) => c !== 'en')) {
+    const diag = diagnosePaymentDelay(
+      {
+        schemeId: 'ignoaps',
+        appliedDate: '2026-01-01',
+        lastPaidDate: '',
+        statusText: 'approved_unpaid',
+        biometricFailed: false,
+        ekycDone: 'unsure',
+        aadhaarBankSeeded: 'unsure',
+        bankInactiveOrMerged: false,
+        nameMismatchFlag: false,
+        nameMismatchNote: '',
+      },
+      new Date('2026-05-01T00:00:00'),
+      code
+    );
+    assert.notEqual(diag.causes[0].title, enDiag.causes[0].title, `Expected localized cause title in ${code}`);
+    assert.notEqual(diag.causes[0].evidence[0], enDiag.causes[0].evidence[0], `Expected localized evidence in ${code}`);
+    assert.notEqual(diag.causes[0].action, enDiag.causes[0].action, `Expected localized action in ${code}`);
+
+    const draft = buildComplaintLetter({
+      lang: code,
+      applicantName: 'Ravi',
+      villageOrWard: 'Ward 1',
+      district: 'Mysuru',
+      schemeId: 'ignoaps',
+      referenceId: 'NSAP-1',
+      appliedDate: '2026-01-01',
+      missedSummary: '',
+      topCauseTitle: diag.causes[0].title,
+      extraNotes: '',
+    });
+    assert.equal(draft.blocked, false);
+    assert.ok(draft.letter.length > 80, `Expected full complaint letter in ${code}`);
+    assert.ok(!draft.letter.includes('Respected Sir / Madam'), `Expected localized letter in ${code}`);
+  }
+});

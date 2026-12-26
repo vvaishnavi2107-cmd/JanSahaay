@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertCircle,
   Check,
@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { getCivicTabCopy } from '../data/civicTabCopy';
 import { getLocalizedScheme } from '../data/civicSchemeTranslations';
+import { getPaymentCheckStrings } from '../data/paymentCheckI18n';
 import {
   CIVIC_SCHEMES,
   SCHEME_BY_ID,
@@ -63,6 +64,7 @@ export function PaymentCheckTab({
   onDeleteComplaint,
 }: PaymentCheckTabProps) {
   const tc = getCivicTabCopy(uiLang).check;
+  const pc = getPaymentCheckStrings(uiLang);
   const [schemeId, setSchemeId] = useState<CivicSchemeId>(defaultSchemeId);
   const [appliedDate, setAppliedDate] = useState<string>(defaultAppliedDate);
   const [lastPaidDate, setLastPaidDate] = useState<string>('');
@@ -75,6 +77,9 @@ export function PaymentCheckTab({
 
   // Complaint letter state
   const [letterLang, setLetterLang] = useState<CivicLang>(uiLang);
+  useEffect(() => {
+    setLetterLang(uiLang);
+  }, [uiLang]);
   const [applicantName, setApplicantName] = useState('');
   const [villageOrWard, setVillageOrWard] = useState('');
   const [district, setDistrict] = useState('');
@@ -90,18 +95,22 @@ export function PaymentCheckTab({
 
   const diagnosis = useMemo(
     () =>
-      diagnosePaymentDelay({
-        schemeId,
-        appliedDate,
-        lastPaidDate,
-        statusText,
-        biometricFailed,
-        ekycDone,
-        aadhaarBankSeeded,
-        bankInactiveOrMerged,
-        nameMismatchFlag,
-        nameMismatchNote,
-      }),
+      diagnosePaymentDelay(
+        {
+          schemeId,
+          appliedDate,
+          lastPaidDate,
+          statusText,
+          biometricFailed,
+          ekycDone,
+          aadhaarBankSeeded,
+          bankInactiveOrMerged,
+          nameMismatchFlag,
+          nameMismatchNote,
+        },
+        new Date(),
+        uiLang
+      ),
     [
       schemeId,
       appliedDate,
@@ -113,18 +122,15 @@ export function PaymentCheckTab({
       bankInactiveOrMerged,
       nameMismatchFlag,
       nameMismatchNote,
+      uiLang,
     ]
   );
 
   const topCause = diagnosis.causes[0];
   const missedSummary =
     diagnosis.missedCount > 0
-      ? `${diagnosis.daysElapsed} days elapsed, about ${diagnosis.missedCount} payment cycle(s) overdue${
-          diagnosis.estimatedShortfall > 0
-            ? ` (est. ₹${diagnosis.estimatedShortfall.toLocaleString('en-IN')})`
-            : ''
-        }.`
-      : `${diagnosis.daysElapsed} days elapsed since ${lastPaidDate ? 'last credit' : 'application'}.`;
+      ? pc.missedSummaryOverdue(diagnosis.daysElapsed, diagnosis.missedCount, diagnosis.estimatedShortfall)
+      : pc.missedSummaryElapsed(diagnosis.daysElapsed, Boolean(lastPaidDate));
 
   const letterResult = useMemo(
     () =>
@@ -195,8 +201,7 @@ export function PaymentCheckTab({
     setDiaryRef('');
   };
 
-  const layerLabel = (layer: 'biometric' | 'admin' | 'payment') =>
-    layer === 'biometric' ? 'Biometric / e-KYC' : layer === 'admin' ? 'Records / Office' : 'Bank / Payment';
+  const layerLabel = (layer: 'biometric' | 'admin' | 'payment') => pc.layers[layer];
 
   return (
     <div className="cv-stack" data-testid="tab-check">
@@ -252,11 +257,11 @@ export function PaymentCheckTab({
               value={statusText}
               onChange={(e) => setStatusText(e.target.value as PaymentCheckInput['statusText'])}
             >
-              <option value="approved_unpaid">Approved, money not received</option>
-              <option value="pending">Still pending</option>
-              <option value="ekyc_pending">e-KYC / verification pending</option>
-              <option value="stopped">Stopped after earlier payments</option>
-              <option value="rejected">Rejected</option>
+              <option value="approved_unpaid">{pc.statusOptions.approved_unpaid}</option>
+              <option value="pending">{pc.statusOptions.pending}</option>
+              <option value="ekyc_pending">{pc.statusOptions.ekyc_pending}</option>
+              <option value="stopped">{pc.statusOptions.stopped}</option>
+              <option value="rejected">{pc.statusOptions.rejected}</option>
             </select>
           </div>
 
@@ -268,9 +273,9 @@ export function PaymentCheckTab({
               value={ekycDone}
               onChange={(e) => setEkycDone(e.target.value as 'yes' | 'no' | 'unsure')}
             >
-              <option value="unsure">Not sure</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
+              <option value="unsure">{pc.tri.unsure}</option>
+              <option value="yes">{pc.tri.yes}</option>
+              <option value="no">{pc.tri.no}</option>
             </select>
           </div>
 
@@ -282,9 +287,9 @@ export function PaymentCheckTab({
               value={aadhaarBankSeeded}
               onChange={(e) => setAadhaarBankSeeded(e.target.value as 'yes' | 'no' | 'unsure')}
             >
-              <option value="unsure">Not sure</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
+              <option value="unsure">{pc.tri.unsure}</option>
+              <option value="yes">{pc.tri.yes}</option>
+              <option value="no">{pc.tri.no}</option>
             </select>
           </div>
         </div>
@@ -312,7 +317,7 @@ export function PaymentCheckTab({
 
         {nameMismatchFlag && (
           <div className="cv-notice info" style={{ marginTop: 14 }}>
-            <span>Included from Name Check: {nameMismatchNote}</span>
+            <span>{pc.includedNameMismatch} {nameMismatchNote}</span>
           </div>
         )}
       </section>
@@ -323,16 +328,20 @@ export function PaymentCheckTab({
           <div>
             <h2 className="cv-card-title">{tc.delaySummary} · {SCHEME_BY_ID[schemeId].shortName}</h2>
             <p className="cv-card-sub tabular">
-              {tc.expectedWindow}: {diagnosis.expectedFirstMinDays}–{diagnosis.expectedFirstMaxDays} days
+              {tc.expectedWindow}: {diagnosis.expectedFirstMinDays}–{diagnosis.expectedFirstMaxDays} {pc.daysUnit}
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <ReadAloudButton
               id={`paycheck-${schemeId}`}
               lang={uiLang}
-              text={`${getLocalizedScheme(SCHEME_BY_ID[schemeId], uiLang).name}. ${diagnosis.daysElapsed} days elapsed. ${diagnosis.missedCount} missed cycles. ${
-                topCause ? `${topCause.title}. ${topCause.action}` : ''
-              }`}
+              text={pc.readAloudSummary(
+                getLocalizedScheme(SCHEME_BY_ID[schemeId], uiLang).name,
+                diagnosis.daysElapsed,
+                diagnosis.missedCount,
+                topCause?.title ?? '',
+                topCause?.action ?? ''
+              )}
             />
             <button type="button" className="cv-btn cv-btn-sm" onClick={handleSave} data-testid="save-payment-check-btn">
               {savedNotice ? <Check size={14} /> : null}
@@ -374,7 +383,7 @@ export function PaymentCheckTab({
                   <div style={{ fontWeight: 600, fontSize: 14.5, marginTop: 2 }}>{c.title}</div>
                 </div>
                 <span className="tabular" style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--accent)', whiteSpace: 'nowrap' }}>
-                  {c.matchPct}% match
+                  {pc.matchText(c.matchPct)}
                 </span>
               </div>
               <div className="cv-bar-track">
@@ -421,14 +430,19 @@ export function PaymentCheckTab({
           <select
             aria-label="Letter language"
             className="cv-select"
-            style={{ width: 'auto', minWidth: 130 }}
-            value={letterLang === 'hi' || letterLang === 'or' ? letterLang : 'en'}
+            style={{ width: 'auto', minWidth: 140 }}
+            value={letterLang}
             onChange={(e) => setLetterLang(e.target.value as CivicLang)}
             data-testid="letter-lang-select"
           >
             <option value="en">English</option>
             <option value="hi">हिंदी (Hindi)</option>
             <option value="or">ଓଡ଼ିଆ (Odia)</option>
+            <option value="kn">ಕನ್ನಡ (Kannada)</option>
+            <option value="ta">தமிழ் (Tamil)</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="mr">मराठी (Marathi)</option>
+            <option value="bn">বাংলা (Bengali)</option>
           </select>
         </div>
 
@@ -468,7 +482,7 @@ export function PaymentCheckTab({
           <div className="cv-notice bad no-print" role="alert" style={{ marginTop: 14 }} data-testid="letter-sensitive-warning">
             <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
             <div>
-              <strong>Sensitive details blocked ({letterResult.kinds.join(', ')}).</strong> Remove Aadhaar, phone, bank account, IFSC, PAN, OTP, or PIN numbers before copying or printing.
+              <strong>{pc.sensitiveBlocked(letterResult.kinds.join(', '))}</strong>
             </div>
           </div>
         ) : (

@@ -1,4 +1,6 @@
 import { SCHEME_BY_ID, type CivicLang, type CivicSchemeId } from '../data/civicSchemes';
+import { getLocalizedScheme } from '../data/civicSchemeTranslations';
+import { buildRegionalLetter, getPaymentCheckStrings } from '../data/paymentCheckI18n';
 import { detectSensitiveData, type SensitiveKind } from './sensitiveGuard';
 
 export type CauseLayer = 'biometric' | 'admin' | 'payment';
@@ -47,9 +49,12 @@ function diffDays(fromIso: string, toDate: Date): number {
 
 export function diagnosePaymentDelay(
   input: PaymentCheckInput,
-  today: Date = new Date()
+  today: Date = new Date(),
+  lang: CivicLang = 'en'
 ): PaymentDiagnosis {
   const scheme = SCHEME_BY_ID[input.schemeId];
+  const s = getPaymentCheckStrings(lang);
+  const c = s.causes;
   const baseDate = input.lastPaidDate || input.appliedDate;
   const daysElapsed = diffDays(baseDate, today);
 
@@ -71,25 +76,25 @@ export function diagnosePaymentDelay(
     const ev: string[] = [];
     if (input.aadhaarBankSeeded === 'no') {
       score = 94;
-      ev.push('Aadhaar is not confirmed as DBT-seeded on the NPCI mapper.');
+      ev.push(c.npci_seeding.evNo);
     } else if (input.aadhaarBankSeeded === 'unsure') {
       score = 72;
-      ev.push('DBT seeding status is unconfirmed—many banks link KYC without NPCI mapping.');
+      ev.push(c.npci_seeding.evUnsure);
     } else {
       score = 22;
-      ev.push('You indicated Aadhaar–bank seeding is active.');
+      ev.push(c.npci_seeding.evYes);
     }
     if (input.statusText === 'approved_unpaid') {
       score = Math.min(96, score + 12);
-      ev.push('Application is approved yet money has not reached the account.');
+      ev.push(c.npci_seeding.evApprovedUnpaid);
     }
     causes.push({
       id: 'npci_seeding',
       layer: 'payment',
-      title: 'Aadhaar not seeded to bank account for DBT (NPCI mapper)',
+      title: c.npci_seeding.title,
       matchPct: score,
       evidence: ev,
-      action: 'Ask your bank branch for Aadhaar DBT seeding (NPCI) or check on npci.org.in.',
+      action: c.npci_seeding.action,
     });
   }
 
@@ -99,24 +104,24 @@ export function diagnosePaymentDelay(
     const ev: string[] = [];
     if (input.biometricFailed) {
       score = Math.max(score, 88);
-      ev.push('Recent fingerprint / biometric check failed.');
+      ev.push(c.biometric_ekyc.evBioFailed);
     }
     if (input.ekycDone === 'no' || input.statusText === 'ekyc_pending') {
       score = Math.max(score, 90);
-      ev.push('e-KYC or annual life verification is marked pending.');
+      ev.push(c.biometric_ekyc.evEkycNo);
     } else if (input.ekycDone === 'unsure') {
       score = Math.max(score, 58);
-      ev.push('Verification status has not been confirmed yet.');
+      ev.push(c.biometric_ekyc.evEkycUnsure);
     } else {
-      ev.push('e-KYC / verification is marked completed.');
+      ev.push(c.biometric_ekyc.evEkycYes);
     }
     causes.push({
       id: 'biometric_ekyc',
       layer: 'biometric',
-      title: 'Pending e-KYC, life verification, or biometric match failure',
+      title: c.biometric_ekyc.title,
       matchPct: score,
       evidence: ev,
-      action: 'Complete OTP/iris/alternate verification at your CSC, Fair Price Shop, or Block desk.',
+      action: c.biometric_ekyc.action,
     });
   }
 
@@ -125,17 +130,17 @@ export function diagnosePaymentDelay(
     let score = input.nameMismatchFlag ? 86 : 26;
     const ev: string[] = [];
     if (input.nameMismatchFlag) {
-      ev.push(input.nameMismatchNote || 'Name check found a spelling, initial, or word-order difference below 85%.');
+      ev.push(input.nameMismatchNote || c.name_mismatch.evFlaggedDefault);
     } else {
-      ev.push('No major name mismatch flagged yet—run Names tab to verify all four documents.');
+      ev.push(c.name_mismatch.evNotFlagged);
     }
     causes.push({
       id: 'name_mismatch',
       layer: 'admin',
-      title: 'Name spelling mismatch across Aadhaar, bank, and scheme records',
+      title: c.name_mismatch.title,
       matchPct: score,
       evidence: ev,
-      action: 'Match exact spelling on Aadhaar, passbook, and scheme database at the local office.',
+      action: c.name_mismatch.action,
     });
   }
 
@@ -143,15 +148,15 @@ export function diagnosePaymentDelay(
   {
     let score = input.bankInactiveOrMerged ? 84 : 18;
     const ev: string[] = input.bankInactiveOrMerged
-      ? ['You reported a dormant, closed, or merged bank account / old IFSC.']
-      : ['No bank-account freeze or merger reported.'];
+      ? [c.bank_inactive.evYes]
+      : [c.bank_inactive.evNo];
     causes.push({
       id: 'bank_inactive',
       layer: 'payment',
-      title: 'Inactive, closed, or merged bank account / old IFSC',
+      title: c.bank_inactive.title,
       matchPct: score,
       evidence: ev,
-      action: 'Confirm account is active and ask the branch to update the current IFSC for DBT.',
+      action: c.bank_inactive.action,
     });
   }
 
@@ -161,26 +166,23 @@ export function diagnosePaymentDelay(
     const ev: string[] = [];
     if (input.statusText === 'pending') {
       score = withinWindow ? 68 : 82;
-      ev.push(`Status is still Pending after ${daysElapsed} days (typical window ${scheme.firstPayWindowMinDays}–${scheme.firstPayWindowMaxDays} days).`);
+      ev.push(c.admin_hold.evPending(daysElapsed, scheme.firstPayWindowMinDays, scheme.firstPayWindowMaxDays));
     } else if (input.statusText === 'rejected') {
       score = 92;
-      ev.push('Application shows Rejected—written objection reason is needed to reapply or appeal.');
+      ev.push(c.admin_hold.evRejected);
     } else if (input.statusText === 'stopped') {
       score = 80;
-      ev.push('Previously paid benefit has stopped—often triggered by re-verification or audit hold.');
+      ev.push(c.admin_hold.evStopped);
     } else {
-      ev.push(`Elapsed time since last milestone: ${daysElapsed} days.`);
+      ev.push(c.admin_hold.evElapsed(daysElapsed));
     }
     causes.push({
       id: 'admin_hold',
       layer: 'admin',
-      title:
-        input.statusText === 'rejected'
-          ? 'Application rejected pending correction or appeal'
-          : 'File pending approval or payment batch release at office level',
+      title: input.statusText === 'rejected' ? c.admin_hold.titleRejected : c.admin_hold.titleDefault,
       matchPct: score,
       evidence: ev,
-      action: `Request the written status note from the ${scheme.officeContact}.`,
+      action: c.admin_hold.action(scheme.officeContact),
     });
   }
 
@@ -188,7 +190,7 @@ export function diagnosePaymentDelay(
 
   return {
     schemeId: input.schemeId,
-    schemeName: scheme.name,
+    schemeName: getLocalizedScheme(scheme, lang).name,
     expectedFirstMinDays: scheme.firstPayWindowMinDays,
     expectedFirstMaxDays: scheme.firstPayWindowMaxDays,
     daysElapsed,
@@ -308,6 +310,23 @@ export function buildComplaintLetter(input: LetterDraftInput): LetterDraftResult
       .filter((line) => line !== undefined)
       .join('\n')
       .replace(/\n{3,}/g, '\n\n');
+    return { blocked: false, kinds: [], letter };
+  }
+
+  if (input.lang === 'kn' || input.lang === 'ta' || input.lang === 'te' || input.lang === 'mr' || input.lang === 'bn') {
+    const letter = buildRegionalLetter({
+      lang: input.lang,
+      todayStr,
+      scheme,
+      name,
+      place,
+      dist,
+      ref,
+      applied,
+      missedSummary: input.missedSummary,
+      topCauseTitle: input.topCauseTitle,
+      extra,
+    });
     return { blocked: false, kinds: [], letter };
   }
 
