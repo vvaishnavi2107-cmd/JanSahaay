@@ -140,6 +140,40 @@ export function getVaultOwnerKeyForPhone(phoneHash: string): string {
 
 let recaptchaInstance: RecaptchaVerifier | null = null;
 
+export function getFriendlyAuthError(err: unknown, fallback: string): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+      ? err.code
+      : '';
+
+  switch (code) {
+    case 'auth/invalid-phone-number':
+      return 'Enter a valid 10-digit Indian mobile number.';
+    case 'auth/missing-phone-number':
+      return 'Please enter your mobile number.';
+    case 'auth/invalid-verification-code':
+      return 'That 6-digit OTP is incorrect. Please check and try again.';
+    case 'auth/code-expired':
+      return 'This OTP expired. Please request a new one.';
+    case 'auth/too-many-requests':
+      return 'Too many OTP attempts. Please wait a few minutes before trying again.';
+    case 'auth/quota-exceeded':
+      return 'SMS limit reached for today. Please try again later.';
+    case 'auth/captcha-check-failed':
+      return 'Verification check failed. Please refresh and try again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not yet allowed for phone sign-in in Firebase Console.';
+    case 'auth/operation-not-allowed':
+      return 'Phone sign-in is not enabled in Firebase Authentication yet.';
+    case 'auth/network-request-failed':
+      return 'Could not reach the sign-in service. Check your internet connection.';
+    default: {
+      if (err instanceof Error && err.message) return err.message;
+      return fallback;
+    }
+  }
+}
+
 export function clearRecaptcha(containerId?: string): void {
   if (recaptchaInstance) {
     try {
@@ -178,9 +212,10 @@ export async function sendPhoneOtp(
   }
   const verifier = createInvisibleRecaptcha(containerId);
   try {
+    await verifier.render();
     return await signInWithPhoneNumber(authInstance, phoneE164, verifier);
   } catch (err) {
-    clearRecaptcha();
+    clearRecaptcha(containerId);
     throw err;
   }
 }
@@ -354,37 +389,5 @@ export async function signOutFirebase(): Promise<void> {
     await signOut(authInstance);
   } catch {
     // Ignore sign-out errors while offline
-  }
-}
-
-export function getFriendlyAuthError(err: unknown): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code)
-      : '';
-
-  switch (code) {
-    case 'auth/invalid-phone-number':
-      return 'Please enter a valid 10-digit Indian mobile number.';
-    case 'auth/invalid-verification-code':
-      return 'Incorrect OTP code. Please check and try again.';
-    case 'auth/code-expired':
-      return 'OTP has expired. Please request a new code.';
-    case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a bit before trying again.';
-    case 'auth/unauthorized-domain':
-      return 'This domain is not authorized in Firebase Console.';
-    case 'auth/operation-not-allowed':
-      return 'Phone Sign-In is disabled in Firebase Authentication.';
-    case 'auth/billing-not-enabled':
-    case 'auth/quota-exceeded':
-      return 'SMS quota/billing limit reached in Firebase.';
-    case 'auth/network-request-failed':
-      return 'Network error. Please check your internet connection.';
-    default:
-      if (err instanceof Error && err.message) {
-        return err.message;
-      }
-      return 'Could not send or verify OTP right now. Please try again.';
   }
 }

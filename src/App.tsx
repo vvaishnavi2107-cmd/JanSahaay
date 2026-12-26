@@ -1,639 +1,492 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Globe, X } from 'lucide-react';
+import { doc, setDoc } from 'firebase/firestore';
+import { getCopy } from './i18n';
+import type { LangCode } from './data/langMeta';
+import { getCivicLangOption, getCivicStrings } from './data/civicI18n';
+import type { CivicLang, CivicSchemeId } from './data/civicSchemes';
+import { firebaseDb, signOutFirebase } from './lib/firebase';
+import { clearLockHash, clearRecoveryConfig, getStoredLockHash } from './engine/vaultAuth';
 import {
-  Eye,
-  FileText,
-  Globe,
-  Info,
-  Lock,
-  LogOut,
-  MessageSquare,
-  Moon,
-  ShieldAlert,
-  Sun,
-  User,
-  Users,
-  Wallet,
-  X,
-} from 'lucide-react';
-import {
-  addPaymentCheck,
-  addScamScan,
-  getPaymentChecks,
-  getProfile,
-  getScamScans,
-  saveProfile,
-  setActiveVaultOwner,
-  type PaymentCheckRecord,
-  type ScamScanRecord,
-  type UserProfile,
-} from './db';
-import { getAuthVoiceCopy } from './data/authVoiceCopy';
-import { getLangMeta, type LangCode } from './data/langMeta';
-import { UI_COPY, getCopy } from './i18n';
-import {
-  fetchPublicStats,
-  getVaultOwnerKeyForPhone,
-  hashPhoneNumber,
-  incrementSchemeCheckCount,
-  isFirebaseConfigured,
-  lookupPhoneProfile,
-  normalizeIndianPhone,
-  signOutFirebase,
-  subscribeFirebaseAuth,
-  type PublicStats,
-  type VerifiedPhoneProfile,
-} from './lib/firebase';
-import { LANG_STORAGE_KEY, THEME_STORAGE_KEY } from './engine/vaultAuth';
-import {
-  getStoredState,
-  hasCompletedLocationGate,
-  markLocationGateDone,
-  storeState,
+  detectCivicLangFromCoords,
+  detectPreferredCivicLangFromLocale,
 } from './utils/locationMatch';
-import { ChatbotTab } from './components/ChatbotTab';
-import { CoinLoader } from './components/CoinLoader';
-import { GlassCard } from './components/GlassCard';
-import { LanguageGate } from './components/LanguageGate';
-import { LocalVaultLock } from './components/LocalVaultLock';
-import type { SignedInPhonePayload } from './components/PhoneAuthPanel';
-import { PaymentTab } from './components/PaymentTab';
-import { ProfileTab } from './components/ProfileTab';
-import { ScamShieldTab } from './components/ScamShieldTab';
-import { SchemesTab } from './components/SchemesTab';
+import {
+  addActivity,
+  createDefaultCivicState,
+  isComplaintOverdue,
+  loadCivicState,
+  saveCivicState,
+  wipeCivicState,
+  type CivicState,
+  type SavedPaymentCheck,
+  type SentComplaintRecord,
+} from './utils/civicStore';
 import { SplashScreen } from './components/SplashScreen';
+import { LocalVaultLock } from './components/LocalVaultLock';
+import { PhoneAuthPanel, type SignedInPhonePayload } from './components/PhoneAuthPanel';
+import {
+  CivicBottomNav,
+  CivicDesktopNav,
+  CivicTopBar,
+  type CivicTabId,
+} from './components/CivicNav';
+import { HomeTab } from './components/HomeTab';
+import { CivicSchemesTab } from './components/CivicSchemesTab';
+import { PaymentCheckTab } from './components/PaymentCheckTab';
+import { NameCheckTab } from './components/NameCheckTab';
+import { GuideTab } from './components/GuideTab';
+import { AskTab } from './components/AskTab';
+import { ScamGuardTab } from './components/ScamGuardTab';
+import { AccountTab } from './components/AccountTab';
 
-type TabId = 'profile' | 'schemes' | 'payment' | 'scam' | 'chat';
-const TAB_ORDER: TabId[] = ['profile', 'schemes', 'payment', 'scam', 'chat'];
-
-function getInitialTheme(): 'dark' | 'light' {
-  try {
-    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return saved === 'light' ? 'light' : 'dark';
-  } catch {
-    return 'dark';
-  }
+function toAuthLang(lang: CivicLang): LangCode {
+  return lang === 'or' ? 'en' : lang;
 }
 
-function getInitialLang(): LangCode {
-  try {
-    const saved = window.localStorage.getItem(LANG_STORAGE_KEY) as LangCode | null;
-    if (saved && saved in UI_COPY) return saved;
-  } catch {
-    // Ignore storage restriction
-  }
-  return 'en';
-}
-
-function getInitialState(): string {
-  return getStoredState() || 'Karnataka';
+interface LangSuggestion {
+  lang: CivicLang;
+  stateName?: string;
 }
 
 export function App() {
-  const [showSplash, setShowSplash] = useState<boolean>(true);
-  const [locationGateDone, setLocationGateDone] = useState<boolean>(() =>
-    hasCompletedLocationGate()
-  );
-  const [isPreview, setIsPreview] = useState<boolean>(false);
-  const [activeTab, setActiveTab] = useState<TabId>('profile');
-  const [theme, setTheme] = useState<'dark' | 'light'>(getInitialTheme);
-  const [lang, setLang] = useState<LangCode>(getInitialLang);
-  const [selectedState, setSelectedState] = useState<string>(getInitialState);
-  const [langGateOpen, setLangGateOpen] = useState(false);
-  const [langGateInitialStep, setLangGateInitialStep] = useState<'permission' | 'manual'>('manual');
+  const [showSplash, setShowSplash] = useState(true);
+  const [appLocked, setAppLocked] = useState(false);
+  const [previewUnlocked, setPreviewUnlocked] = useState(false);
+  const [pinUnlockedOnce, setPinUnlockedOnce] = useState(false);
+  const [activeTab, setActiveTab] = useState<CivicTabId>('home');
+  const [paymentSchemeId, setPaymentSchemeId] = useState<CivicSchemeId>('ignoaps');
+  const [phoneModalOpen, setPhoneModalOpen] = useState(false);
+  const [phoneNotice, setPhoneNotice] = useState<string | null>(null);
+  const [signedInPhoneHash, setSignedInPhoneHash] = useState<string | null>(null);
+  const [detectStatus, setDetectStatus] = useState<string | null>(null);
+  const [langSuggestion, setLangSuggestion] = useState<LangSuggestion | null>(null);
+  const [civic, setCivic] = useState<CivicState>(() => loadCivicState());
 
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [paymentHistory, setPaymentHistory] = useState<PaymentCheckRecord[]>([]);
-  const [scamHistory, setScamHistory] = useState<ScamScanRecord[]>([]);
-  const [authUser, setAuthUser] = useState<VerifiedPhoneProfile | null>(null);
-  const [existingNotice, setExistingNotice] = useState<string | null>(null);
-  const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
-
-  const copy = getCopy(lang);
-  const authCopy = getAuthVoiceCopy(lang);
-  const langMeta = getLangMeta(lang);
-  const workspaceOpen = Boolean(authUser) || isPreview;
+  const strings = getCivicStrings(civic.lang);
+  const authLang = toAuthLang(civic.lang);
+  const splashCopy = getCopy(authLang);
+  const requiresPhoneGate = !civic.signedInPhoneName && !pinUnlockedOnce && !previewUnlocked;
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // Ignore storage errors
+    document.documentElement.setAttribute('data-theme', civic.theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', civic.theme === 'dark' ? '#0B0908' : '#F5EFE6');
     }
-  }, [theme]);
+  }, [civic.theme]);
 
   useEffect(() => {
-    document.documentElement.lang = lang;
-    try {
-      window.localStorage.setItem(LANG_STORAGE_KEY, lang);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [lang]);
+    document.documentElement.lang = civic.lang;
+  }, [civic.lang]);
 
-  const loadLocalVault = useCallback(async () => {
-    try {
-      const [p, pays, scans] = await Promise.all([
-        getProfile(),
-        getPaymentChecks(),
-        getScamScans(),
-      ]);
-      setProfile(p);
-      setPaymentHistory(pays);
-      setScamHistory(scans);
-      if (p?.state) {
-        setSelectedState(p.state);
-      }
-    } catch {
-      // Keep running even if IndexedDB is restricted in a private context
+  useEffect(() => {
+    saveCivicState(civic);
+  }, [civic]);
+
+  // Non-blocking first-load regional language suggestion via browser locale
+  useEffect(() => {
+    if (civic.autoDetectDismissed || civic.lang !== 'en') return;
+    const inferred = detectPreferredCivicLangFromLocale();
+    if (inferred && inferred !== civic.lang) {
+      setLangSuggestion({ lang: inferred });
     }
   }, []);
 
-  useEffect(() => {
-    if (!isFirebaseConfigured) return;
-    let active = true;
-    void fetchPublicStats().then((stats) => {
-      if (active && stats) setPublicStats(stats);
+  // Optional non-sensitive Firestore profile sync when signed in with Phone OTP
+  const syncNonSensitiveProfileToCloud = (phoneHash: string, stateVal: string, langVal: CivicLang) => {
+    if (!firebaseDb || !phoneHash) return;
+    void setDoc(
+      doc(firebaseDb, 'users', phoneHash),
+      {
+        state: stateVal,
+        lang: langVal,
+        lastLoginAt: new Date().toISOString(),
+      },
+      { merge: true }
+    ).catch(() => {
+      // Offline / rule fallback — keep localStorage authoritative
     });
-    const unsub = subscribeFirebaseAuth((fbUser) => {
-      if (!active) return;
-      if (!fbUser || !fbUser.phoneNumber) {
-        setAuthUser(null);
-        return;
-      }
-      const phoneE164 = normalizeIndianPhone(fbUser.phoneNumber);
-      if (!phoneE164) {
-        setAuthUser(null);
-        return;
-      }
-      void (async () => {
-        try {
-          const phoneHash = await hashPhoneNumber(phoneE164);
-          const existing = await lookupPhoneProfile(phoneHash);
-          if (!active) return;
-          if (existing) {
-            setActiveVaultOwner(getVaultOwnerKeyForPhone(phoneHash));
-            setAuthUser(existing);
-            setIsPreview(false);
-            if (existing.state) setSelectedState(existing.state);
-          } else {
-            setAuthUser(null);
-          }
-        } catch {
-          // Stay on mandatory verification screen if Firestore check fails
+  };
+
+  const overdueCount = civic.complaints.filter((c) => isComplaintOverdue(c)).length;
+
+  const handleChangeLang = (lang: CivicLang) => {
+    setCivic((prev) => ({ ...prev, lang }));
+    setLangSuggestion(null);
+    if (signedInPhoneHash) {
+      syncNonSensitiveProfileToCloud(signedInPhoneHash, civic.profile.state, lang);
+    }
+  };
+
+  const handleDetectLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setDetectStatus('Location detection is not supported on this browser. Choose your language above.');
+      return;
+    }
+    setDetectStatus('Checking your approximate state (coordinates are never stored)...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const res = detectCivicLangFromCoords(pos.coords.latitude, pos.coords.longitude);
+        if (!res.matched) {
+          setDetectStatus('Could not match an Indian state. Please pick your language manually.');
+          return;
         }
-      })();
-    });
-    return () => {
-      active = false;
-      unsub();
+        setCivic((prev) => ({
+          ...prev,
+          detectedState: res.state,
+          profile: { ...prev.profile, state: res.state },
+        }));
+        const langMeta = getCivicLangOption(res.lang);
+        if (res.lang !== civic.lang) {
+          setLangSuggestion({ lang: res.lang, stateName: res.state });
+          setDetectStatus(`Detected ${res.state}. Suggested language: ${langMeta.nativeLabel}.`);
+        } else {
+          setDetectStatus(`Detected ${res.state}. Your current language already matches.`);
+        }
+      },
+      () => {
+        setDetectStatus('Location permission declined. You can select your language anytime above.');
+      },
+      { timeout: 8000, maximumAge: 300000 }
+    );
+  };
+
+  const handleToggleTheme = () => {
+    setCivic((prev) => ({
+      ...prev,
+      theme: prev.theme === 'dark' ? 'light' : 'dark',
+    }));
+  };
+
+  const handleUpdateProfile = (profile: CivicState['profile']) => {
+    setCivic((prev) => ({ ...prev, profile }));
+    if (signedInPhoneHash) {
+      syncNonSensitiveProfileToCloud(signedInPhoneHash, profile.state, civic.lang);
+    }
+  };
+
+  const handlePhoneSignedIn = ({ profile, notice }: SignedInPhonePayload) => {
+    setSignedInPhoneHash(profile.phoneHash);
+    setCivic((prev) => ({
+      ...prev,
+      signedInPhoneName: profile.name,
+      profile: {
+        ...prev.profile,
+        state: profile.state || prev.profile.state,
+        fullName: prev.profile.fullName || profile.name,
+      },
+      activity: addActivity(prev.activity, `Signed in with phone as ${profile.name}`),
+    }));
+    setPhoneNotice(notice ?? null);
+    setPhoneModalOpen(false);
+    setAppLocked(false);
+  };
+
+  const handleSignOut = () => {
+    void signOutFirebase();
+    setSignedInPhoneHash(null);
+    setPhoneNotice(null);
+    setCivic((prev) => ({
+      ...prev,
+      signedInPhoneName: null,
+      activity: addActivity(prev.activity, 'Signed out of phone session'),
+    }));
+  };
+
+  const handleDeleteAll = () => {
+    void signOutFirebase();
+    clearLockHash();
+    clearRecoveryConfig();
+    wipeCivicState();
+    setSignedInPhoneHash(null);
+    setPhoneNotice(null);
+    setAppLocked(false);
+    setCivic(createDefaultCivicState());
+    setActiveTab('home');
+  };
+
+  const handleSavePaymentCheck = (record: SavedPaymentCheck) => {
+    setCivic((prev) => ({
+      ...prev,
+      savedChecks: [record, ...prev.savedChecks].slice(0, 20),
+      activity: addActivity(
+        prev.activity,
+        `Saved ${record.schemeName} payment check (${record.daysElapsed} days elapsed)`
+      ),
+    }));
+  };
+
+  const handleAddComplaint = (
+    item: Omit<SentComplaintRecord, 'id' | 'createdAt' | 'status'>
+  ) => {
+    const created: SentComplaintRecord = {
+      ...item,
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      status: 'open',
+      createdAt: new Date().toISOString(),
     };
-  }, []);
-
-  useEffect(() => {
-    if (authUser && !isPreview) {
-      void loadLocalVault();
-    }
-  }, [authUser, isPreview, loadLocalVault]);
-
-  const handleSaveProfile = async (data: Omit<UserProfile, 'id' | 'updatedAt'>) => {
-    if (!authUser || isPreview) return;
-    const saved = await saveProfile(data);
-    setProfile(saved);
-    setSelectedState(saved.state);
-    storeState(saved.state);
+    setCivic((prev) => ({
+      ...prev,
+      complaints: [created, ...prev.complaints].slice(0, 30),
+      activity: addActivity(prev.activity, `Logged complaint sent to ${item.office}`),
+    }));
   };
 
-  const handleSavePaymentCheck = async (record: Omit<PaymentCheckRecord, 'id'>) => {
-    if (!authUser || isPreview) return;
-    await addPaymentCheck(record);
-    const updated = await getPaymentChecks();
-    setPaymentHistory(updated);
+  const handleToggleComplaintResolved = (id: string) => {
+    setCivic((prev) => ({
+      ...prev,
+      complaints: prev.complaints.map((c) =>
+        c.id === id ? { ...c, status: c.status === 'resolved' ? 'open' : 'resolved' } : c
+      ),
+    }));
   };
 
-  const handleSaveScamScan = async (record: Omit<ScamScanRecord, 'id'>) => {
-    if (!authUser || isPreview) return;
-    await addScamScan(record);
-    const updated = await getScamScans();
-    setScamHistory(updated);
+  const handleDeleteComplaint = (id: string) => {
+    setCivic((prev) => ({
+      ...prev,
+      complaints: prev.complaints.filter((c) => c.id !== id),
+    }));
   };
 
-  const handleLock = () => {
-    if (authUser) {
-      void signOutFirebase();
-    }
-    setActiveVaultOwner('local');
-    setAuthUser(null);
-    setExistingNotice(null);
-    setIsPreview(false);
-    setProfile(null);
-    setPaymentHistory([]);
-    setScamHistory([]);
-    setActiveTab('profile');
-  };
-
-  const handlePhoneSignedIn = ({ profile: verifiedProfile, notice }: SignedInPhonePayload) => {
-    setActiveVaultOwner(getVaultOwnerKeyForPhone(verifiedProfile.phoneHash));
-    setAuthUser(verifiedProfile);
-    setExistingNotice(notice ?? null);
-    setIsPreview(false);
-    if (verifiedProfile.state) {
-      setSelectedState(verifiedProfile.state);
-      storeState(verifiedProfile.state);
-    }
-    setActiveTab('profile');
-    void fetchPublicStats().then((stats) => {
-      if (stats) setPublicStats(stats);
+  const handleToggleGuideStep = (schemeId: CivicSchemeId, step: number) => {
+    setCivic((prev) => {
+      const curr = new Set(prev.guideProgress[schemeId] ?? []);
+      if (curr.has(step)) curr.delete(step);
+      else curr.add(step);
+      return {
+        ...prev,
+        guideProgress: {
+          ...prev.guideProgress,
+          [schemeId]: [...curr].sort((a, b) => a - b),
+        },
+      };
     });
   };
 
-  const handleSchemeCheck = () => {
-    if (authUser) {
-      void incrementSchemeCheckCount();
-    }
-  };
-
-  const handlePreviewSchemes = () => {
-    setActiveVaultOwner('local');
-    setAuthUser(null);
-    setExistingNotice(null);
-    setIsPreview(true);
-    setProfile(null);
-    setPaymentHistory([]);
-    setScamHistory([]);
-    setActiveTab('schemes');
-  };
-
-  const handleOpenLangPicker = (initialStep: 'permission' | 'manual' = 'manual') => {
-    setLangGateInitialStep(initialStep);
-    setLangGateOpen(true);
-  };
-
-  const handleConfirmLocation = ({
-    lang: nextLang,
-    state: nextState,
-  }: {
-    lang: LangCode;
-    state: string;
-  }) => {
-    setLang(nextLang);
-    setSelectedState(nextState);
-    storeState(nextState);
-    markLocationGateDone();
-    setLocationGateDone(true);
-    setLangGateOpen(false);
-  };
-
-  const activeTabIndex = Math.max(0, TAB_ORDER.indexOf(activeTab));
-
-  // Phase 1: Animated Splash Screen
-  if (showSplash && !langGateOpen) {
+  // Phase 1: Play intro animation (coin shows strictly during loading beat, unmounts on reveal)
+  if (showSplash) {
     return (
       <SplashScreen
-        copy={copy}
+        copy={splashCopy}
         onEnter={() => setShowSplash(false)}
         onSkip={() => setShowSplash(false)}
         onOpenLanguagePicker={() => {
           setShowSplash(false);
-          handleOpenLangPicker('manual');
+          setActiveTab('account');
         }}
       />
     );
   }
 
-  // Phase 2: First-time Offline Location & Language Gate (right after splash)
-  if (!locationGateDone && !langGateOpen) {
+  // Phone Number (+91) -> Code entry screen immediately after intro, or user-triggered PIN lock
+  if (requiresPhoneGate || (appLocked && getStoredLockHash())) {
     return (
-      <LanguageGate
-        mode="first-load"
-        initialStep="permission"
-        currentLang={lang}
-        currentState={selectedState}
-        onConfirmSelection={handleConfirmLocation}
+      <LocalVaultLock
+        copy={splashCopy}
+        lang={authLang}
+        civicLang={civic.lang}
+        selectedState={civic.profile.state}
+        initialMode={appLocked ? 'pin' : 'phone'}
+        showSkipPreview={!appLocked}
+        onPhoneSignedIn={handlePhoneSignedIn}
+        onPinUnlocked={() => {
+          setAppLocked(false);
+          setPinUnlockedOnce(true);
+        }}
+        onPreviewSchemes={() => {
+          setPreviewUnlocked(true);
+          setActiveTab('schemes');
+        }}
       />
     );
   }
 
   return (
-    <>
-      {langGateOpen && (
-        <LanguageGate
-          mode="reopen"
-          initialStep={langGateInitialStep}
-          currentLang={lang}
-          currentState={selectedState}
-          onConfirmSelection={handleConfirmLocation}
-          onClose={() => setLangGateOpen(false)}
-        />
-      )}
+    <div className="cv-app" data-testid="civic-app">
+      <CivicTopBar
+        lang={civic.lang}
+        onChangeLang={handleChangeLang}
+        signedInName={civic.signedInPhoneName}
+        onOpenPhoneSignIn={() => setPhoneModalOpen(true)}
+        onGoHome={() => setActiveTab('home')}
+      />
 
-      {!workspaceOpen ? (
-        <LocalVaultLock
-          copy={copy}
-          lang={lang}
-          selectedState={selectedState}
-          onPhoneSignedIn={handlePhoneSignedIn}
-          onPreviewSchemes={handlePreviewSchemes}
-        />
-      ) : (
-        <div data-testid="app-workspace" data-mode={isPreview ? 'preview' : 'verified'}>
-          <div className="mb-privacy-bar">
-            <div className="mb-privacy-inner">
-              <Lock size={12} aria-hidden="true" />
-              <span>{copy.privacyLine}</span>
-            </div>
+      <CivicDesktopNav
+        activeTab={activeTab}
+        lang={civic.lang}
+        onSelect={setActiveTab}
+        overdueCount={overdueCount}
+      />
+
+      <main className="cv-main">
+        {/* Dismissible language auto-detection suggestion bar */}
+        {langSuggestion && (
+          <div className="cv-notice info no-print" style={{ marginBottom: 14, alignItems: 'center' }} role="status" data-testid="lang-suggest-banner">
+            <Globe size={17} style={{ flexShrink: 0 }} aria-hidden="true" />
+            <span style={{ flex: 1 }}>
+              {strings.detectPrompt.switchQuestion(
+                getCivicLangOption(langSuggestion.lang).nativeLabel,
+                langSuggestion.stateName
+              )}
+            </span>
+            <button
+              type="button"
+              className="cv-btn cv-btn-primary cv-btn-sm"
+              onClick={() => handleChangeLang(langSuggestion.lang)}
+            >
+              {strings.detectPrompt.switchBtn}
+            </button>
+            <button
+              type="button"
+              className="cv-btn cv-btn-sm cv-btn-ghost"
+              onClick={() => {
+                setLangSuggestion(null);
+                setCivic((prev) => ({ ...prev, autoDetectDismissed: true }));
+              }}
+            >
+              {strings.detectPrompt.dismissBtn}
+            </button>
           </div>
+        )}
 
-          <div className="mb-shell">
-            <header className="mb-header">
+        {phoneNotice && (
+          <div className="cv-notice info no-print" style={{ marginBottom: 16 }} role="status">
+            <span style={{ flex: 1 }}>{phoneNotice}</span>
+            <button
+              type="button"
+              className="cv-btn cv-btn-sm cv-btn-ghost"
+              aria-label="Dismiss notice"
+              onClick={() => setPhoneNotice(null)}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'home' && (
+          <HomeTab
+            lang={civic.lang}
+            complaints={civic.complaints}
+            savedChecks={civic.savedChecks}
+            nameMismatchFlag={civic.nameMismatchFlag}
+            onNavigate={setActiveTab}
+          />
+        )}
+
+        {activeTab === 'schemes' && (
+          <CivicSchemesTab
+            lang={civic.lang}
+            profile={civic.profile}
+            onUpdateProfile={handleUpdateProfile}
+            onStartPaymentCheck={(id) => {
+              setPaymentSchemeId(id);
+              setActiveTab('check');
+            }}
+          />
+        )}
+
+        {activeTab === 'check' && (
+          <PaymentCheckTab
+            key={paymentSchemeId}
+            defaultSchemeId={paymentSchemeId}
+            uiLang={civic.lang}
+            nameMismatchFlag={civic.nameMismatchFlag}
+            nameMismatchNote={civic.nameMismatchNote}
+            complaints={civic.complaints}
+            onSaveCheck={handleSavePaymentCheck}
+            onAddComplaint={handleAddComplaint}
+            onToggleComplaintResolved={handleToggleComplaintResolved}
+            onDeleteComplaint={handleDeleteComplaint}
+          />
+        )}
+
+        {activeTab === 'names' && (
+          <NameCheckTab
+            lang={civic.lang}
+            names={civic.names}
+            onUpdateNames={(names, nameMismatchFlag, nameMismatchNote) =>
+              setCivic((prev) => ({ ...prev, names, nameMismatchFlag, nameMismatchNote }))
+            }
+            onUseInPaymentCheck={() => setActiveTab('check')}
+          />
+        )}
+
+        {activeTab === 'guide' && (
+          <GuideTab
+            lang={civic.lang}
+            progress={civic.guideProgress}
+            onToggleStep={handleToggleGuideStep}
+          />
+        )}
+
+        {activeTab === 'ask' && (
+          <AskTab
+            lang={civic.lang}
+            autoReadAnswers={civic.autoReadAnswers}
+            onChangeLang={handleChangeLang}
+            onToggleAutoRead={() =>
+              setCivic((prev) => ({ ...prev, autoReadAnswers: !prev.autoReadAnswers }))
+            }
+          />
+        )}
+
+        {activeTab === 'scam' && <ScamGuardTab lang={civic.lang} />}
+
+        {activeTab === 'account' && (
+          <AccountTab
+            state={civic}
+            onUpdateProfile={handleUpdateProfile}
+            onChangeLang={handleChangeLang}
+            onDetectLocation={handleDetectLocation}
+            detectStatus={detectStatus}
+            onToggleTheme={handleToggleTheme}
+            onSetLocalLockEnabled={(enabled) =>
+              setCivic((prev) => ({ ...prev, localLockEnabled: enabled }))
+            }
+            onLockNow={() => setAppLocked(true)}
+            onOpenPhoneSignIn={() => setPhoneModalOpen(true)}
+            onSignOut={handleSignOut}
+            onDeleteAll={handleDeleteAll}
+          />
+        )}
+      </main>
+
+      <CivicBottomNav
+        activeTab={activeTab}
+        lang={civic.lang}
+        onSelect={setActiveTab}
+        overdueCount={overdueCount}
+      />
+
+      {phoneModalOpen && (
+        <div
+          className="cv-modal-backdrop no-print"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sign in with Phone"
+          data-testid="phone-signin-modal"
+        >
+          <div className="cv-modal">
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 4 }}>
               <button
                 type="button"
-                className="mb-brand"
-                onClick={() => setActiveTab(isPreview ? 'schemes' : 'profile')}
+                className="cv-btn cv-btn-sm cv-btn-ghost"
+                aria-label="Close sign in"
+                onClick={() => setPhoneModalOpen(false)}
               >
-                <span className="mb-brand-coin" aria-hidden="true">
-                  <CoinLoader size="sm" label={copy.brand} />
-                </span>
-                <span className="mb-brand-name">{copy.brand}</span>
+                <X size={18} />
               </button>
-
-              <div className="mb-header-actions">
-                {publicStats && publicStats.totalUsers > 0 && (
-                  <span className="mb-stats-badge" data-testid="live-stats-badge">
-                    <Users size={12} aria-hidden="true" />
-                    <span>
-                      {publicStats.totalUsers.toLocaleString()} {authCopy.citizensAssisted}
-                    </span>
-                  </span>
-                )}
-
-                {authUser && (
-                  <span className="mb-user-badge" data-testid="signed-in-user-badge">
-                    <User size={12} aria-hidden="true" />
-                    <span>{authUser.name}</span>
-                  </span>
-                )}
-
-                <button
-                  type="button"
-                  className="mb-btn mb-btn-ghost"
-                  onClick={() => handleOpenLangPicker('manual')}
-                  aria-label={copy.header.lang}
-                  data-testid="header-lang-btn"
-                >
-                  <Globe size={14} aria-hidden="true" />
-                  <span>{langMeta.shortTag}</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="mb-btn mb-btn-ghost"
-                  onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-                  aria-label={theme === 'dark' ? copy.header.toLight : copy.header.toDark}
-                  data-testid="theme-toggle-btn"
-                >
-                  {theme === 'dark' ? (
-                    <>
-                      <Sun size={14} aria-hidden="true" />
-                      <span>{copy.header.toLight}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Moon size={14} aria-hidden="true" />
-                      <span>{copy.header.toDark}</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  className="mb-btn mb-btn-ghost"
-                  onClick={handleLock}
-                  aria-label={isPreview ? authCopy.verifyToAccessBtn : authCopy.signOutBtn}
-                  data-testid="header-lock-btn"
-                >
-                  {authUser ? (
-                    <LogOut size={13} aria-hidden="true" />
-                  ) : (
-                    <Lock size={13} aria-hidden="true" />
-                  )}
-                  <span>{isPreview ? authCopy.verifyToAccessBtn : authCopy.signOutBtn}</span>
-                </button>
-              </div>
-            </header>
-
-            {existingNotice && (
-              <div className="mb-existing-notice" role="status" data-testid="existing-phone-notice">
-                <div className="mb-btn-group" style={{ flex: 1 }}>
-                  <Info size={15} style={{ color: 'var(--accent2)', flexShrink: 0 }} aria-hidden="true" />
-                  <span>{existingNotice}</span>
-                </div>
-                <button
-                  type="button"
-                  className="mb-btn mb-btn-ghost"
-                  style={{ minHeight: 30, padding: '0 8px' }}
-                  aria-label="Dismiss notice"
-                  onClick={() => setExistingNotice(null)}
-                >
-                  <X size={13} aria-hidden="true" />
-                </button>
-              </div>
-            )}
-
-            {isPreview && (
-              <div className="mb-guest-banner" role="status" data-testid="preview-mode-banner">
-                <div className="mb-btn-group">
-                  <span className="mb-tag warn">
-                    <Eye size={12} aria-hidden="true" />
-                    <span>{authCopy.previewBadge}</span>
-                  </span>
-                  <span style={{ fontSize: 12 }}>{authCopy.previewBanner}</span>
-                </div>
-                <button
-                  type="button"
-                  className="mb-btn mb-btn-primary"
-                  style={{ minHeight: 34, padding: '0 12px', fontSize: 11.5 }}
-                  onClick={handleLock}
-                >
-                  <Lock size={12} aria-hidden="true" />
-                  <span>{authCopy.verifyToAccessBtn}</span>
-                </button>
-              </div>
-            )}
-
-            <nav className="mb-tab-bar-wrap" aria-label="Primary navigation">
-              <div className="mb-tab-bar" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'profile'}
-                  className={`mb-tab-btn ${activeTab === 'profile' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('profile')}
-                >
-                  {isPreview ? <Lock size={12} aria-hidden="true" /> : <User size={14} aria-hidden="true" />}
-                  <span>{copy.tabs.profile}</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'schemes'}
-                  className={`mb-tab-btn ${activeTab === 'schemes' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('schemes')}
-                >
-                  <FileText size={14} aria-hidden="true" />
-                  <span>{copy.tabs.schemes}</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'payment'}
-                  className={`mb-tab-btn ${activeTab === 'payment' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('payment')}
-                >
-                  {isPreview ? <Lock size={12} aria-hidden="true" /> : <Wallet size={14} aria-hidden="true" />}
-                  <span>{copy.tabs.payment}</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'scam'}
-                  className={`mb-tab-btn ${activeTab === 'scam' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('scam')}
-                >
-                  <ShieldAlert size={14} aria-hidden="true" />
-                  <span>{copy.tabs.scam}</span>
-                </button>
-
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'chat'}
-                  className={`mb-tab-btn ${activeTab === 'chat' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('chat')}
-                >
-                  <MessageSquare size={14} aria-hidden="true" />
-                  <span>{copy.tabs.chat}</span>
-                </button>
-
-                <span
-                  className="mb-tab-indicator"
-                  style={{ transform: `translateX(${activeTabIndex * 100}%)` }}
-                  aria-hidden="true"
-                />
-              </div>
-            </nav>
-
-            <main>
-              {activeTab === 'profile' && (
-                isPreview ? (
-                  <div className="mb-card-stack">
-                    <GlassCard>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div className="mb-btn-group">
-                          <Lock size={16} style={{ color: 'var(--accent2)' }} aria-hidden="true" />
-                          <h2>{authCopy.previewLockedTitle}</h2>
-                        </div>
-                        <p className="mb-sub" style={{ margin: 0 }}>
-                          {authCopy.previewLockedBody}
-                        </p>
-                        <div className="mb-btn-group" style={{ marginTop: 4 }}>
-                          <button type="button" className="mb-btn mb-btn-primary" onClick={handleLock}>
-                            <Lock size={14} aria-hidden="true" />
-                            <span>{authCopy.verifyToAccessBtn}</span>
-                          </button>
-                          <button type="button" className="mb-btn" onClick={() => setActiveTab('schemes')}>
-                            <span>{copy.tabs.schemes}</span>
-                          </button>
-                        </div>
-                      </div>
-                    </GlassCard>
-                  </div>
-                ) : (
-                  <ProfileTab
-                    copy={copy}
-                    lang={lang}
-                    profile={profile}
-                    defaultState={selectedState}
-                    onSaveProfile={handleSaveProfile}
-                  />
-                )
-              )}
-
-              {activeTab === 'schemes' && (
-                <SchemesTab
-                  copy={copy}
-                  lang={lang}
-                  profile={isPreview ? null : profile}
-                  onSchemeCheck={handleSchemeCheck}
-                />
-              )}
-
-              {activeTab === 'payment' && (
-                isPreview ? (
-                  <div className="mb-card-stack">
-                    <GlassCard>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        <div className="mb-btn-group">
-                          <Lock size={16} style={{ color: 'var(--accent2)' }} aria-hidden="true" />
-                          <h2>{authCopy.previewLockedTitle}</h2>
-                        </div>
-                        <p className="mb-sub" style={{ margin: 0 }}>
-                          {authCopy.previewLockedBody}
-                        </p>
-                        <div className="mb-btn-group" style={{ marginTop: 4 }}>
-                          <button type="button" className="mb-btn mb-btn-primary" onClick={handleLock}>
-                            <Lock size={14} aria-hidden="true" />
-                            <span>{authCopy.verifyToAccessBtn}</span>
-                          </button>
-                          <button type="button" className="mb-btn" onClick={() => setActiveTab('schemes')}>
-                            <span>{copy.tabs.schemes}</span>
-                          </button>
-                        </div>
-                      </div>
-                    </GlassCard>
-                  </div>
-                ) : (
-                  <PaymentTab
-                    copy={copy}
-                    lang={lang}
-                    profile={profile}
-                    history={paymentHistory}
-                    onSaveCheck={handleSavePaymentCheck}
-                  />
-                )
-              )}
-
-              {activeTab === 'scam' && (
-                <ScamShieldTab
-                  copy={copy}
-                  lang={lang}
-                  history={scamHistory}
-                  onSaveScan={handleSaveScamScan}
-                  isGuest={isPreview}
-                />
-              )}
-
-              {activeTab === 'chat' && <ChatbotTab copy={copy} lang={lang} />}
-            </main>
-
-            <footer className="mb-footer-bar">
-              <span>{copy.brand} · {copy.tagline}</span>
-              {publicStats && publicStats.totalUsers > 0 && (
-                <span className="mb-stats-badge">
-                  <Users size={12} aria-hidden="true" />
-                  <span>
-                    {publicStats.totalUsers.toLocaleString()} {authCopy.citizensAssisted}
-                  </span>
-                </span>
-              )}
-            </footer>
+            </div>
+            <PhoneAuthPanel
+              lang={authLang}
+              selectedState={civic.profile.state}
+              onSignedIn={handlePhoneSignedIn}
+            />
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }
 

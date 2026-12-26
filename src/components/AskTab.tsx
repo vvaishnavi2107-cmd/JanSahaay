@@ -1,447 +1,259 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  Mic,
-  MicOff,
-  Send,
-  ShieldAlert,
-  ShieldCheck,
-  Square,
-  Trash2,
-  Volume2,
-} from 'lucide-react';
-import { TRANSLATIONS, getLangMeta, type LangCode } from '../data/i18n';
-import type { ScanResult } from '../engine/analyzer';
-import { playLocalizedAudio, stopAllAudio, verdictToClipKey } from '../engine/audio';
-import {
-  ASK_COPY,
-  QUICK_REPLIES,
-  processChatTurn,
-  type FaqId,
-} from '../engine/chatbot';
-import { TiltSurface } from './TiltSurface';
+import { useState, type FormEvent } from 'react';
+import { Mic, Send, Volume2 } from 'lucide-react';
+import { CIVIC_LANG_OPTIONS, getCivicStrings } from '../data/civicI18n';
+import { getCivicTabCopy } from '../data/civicTabCopy';
+import type { CivicLang, SourceLink } from '../data/civicSchemes';
+import { askOfflineAssistant, getQuickReplyChips } from '../engine/tfidfQa';
+import { speakConversational } from '../engine/ttsClient';
+import { ReadAloudButton } from './ReadAloudButton';
 
-interface ChatMessage {
-  id: string;
-  role: 'me' | 'bot';
-  text: string;
-  mode?: 'welcome' | 'sensitive' | 'scan' | 'faq' | 'abstain';
-  scanResult?: ScanResult;
-  lang: LangCode;
-  faqId?: FaqId;
+interface AskTabProps {
+  lang: CivicLang;
+  autoReadAnswers: boolean;
+  onChangeLang: (lang: CivicLang) => void;
+  onToggleAutoRead: () => void;
 }
 
-interface SpeechRecLike {
+interface ChatMsg {
+  id: string;
+  role: 'user' | 'bot';
+  text: string;
+  blocked?: boolean;
+  sources?: SourceLink[];
+}
+
+interface BrowserSpeechRec {
   lang: string;
   interimResults: boolean;
   maxAlternatives: number;
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: ((ev: { error?: string }) => void) | null;
-  onend: (() => void) | null;
   start: () => void;
-  stop: () => void;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
 }
 
-type SpeechRecCtor = new () => SpeechRecLike;
-
-function getSpeechRecognitionCtor(): SpeechRecCtor | null {
+function getSpeechRecCtor(): (new () => BrowserSpeechRec) | null {
   if (typeof window === 'undefined') return null;
   const w = window as unknown as {
-    SpeechRecognition?: SpeechRecCtor;
-    webkitSpeechRecognition?: SpeechRecCtor;
+    SpeechRecognition?: new () => BrowserSpeechRec;
+    webkitSpeechRecognition?: new () => BrowserSpeechRec;
   };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-interface AskTabProps {
-  lang: LangCode;
+function getSpeechLocale(lang: CivicLang): string {
+  return CIVIC_LANG_OPTIONS.find((o) => o.code === lang)?.speechLocale ?? 'en-IN';
 }
 
-export function AskTab({ lang }: AskTabProps) {
-  const askCopy = ASK_COPY[lang];
-  const t = TRANSLATIONS[lang];
-
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
+export function AskTab({
+  lang,
+  autoReadAnswers,
+  onChangeLang,
+  onToggleAutoRead,
+}: AskTabProps) {
+  const strings = getCivicStrings(lang);
+  const tc = getCivicTabCopy(lang).ask;
+  const [input, setInput] = useState('');
+  const [listening, setListening] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMsg[]>([
     {
-      id: 'welcome-0',
+      id: 'welcome',
       role: 'bot',
-      mode: 'welcome',
-      text: ASK_COPY[lang].welcome,
-      lang,
+      text: tc.welcome,
     },
   ]);
-  const [draft, setDraft] = useState('');
-  const [micActive, setMicActive] = useState(false);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
-  const [speakingId, setSpeakingId] = useState<string | null>(null);
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
-  const endRef = useRef<HTMLDivElement | null>(null);
-  const recognitionRef = useRef<SpeechRecLike | null>(null);
-  const speechRunIdRef = useRef(0);
-  const msgCounterRef = useRef(1);
-
-  useEffect(() => {
-    setMessages((prev) => {
-      if (prev.length === 1 && prev[0].mode === 'welcome') {
-        return [{ ...prev[0], text: ASK_COPY[lang].welcome, lang }];
-      }
-      return prev;
-    });
-    setStatusNote(null);
-    speechRunIdRef.current += 1;
-    stopAllAudio();
-    setSpeakingId(null);
-  }, [lang]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    const synth = window.speechSynthesis;
-    const syncVoices = () => {
-      const list = synth.getVoices();
-      if (list.length > 0) setVoices(list);
+  const submitQuestion = (rawText: string) => {
+    const q = rawText.trim();
+    if (!q) return;
+    const userMsg: ChatMsg = { id: `u_${Date.now()}`, role: 'user', text: q };
+    const result = askOfflineAssistant(q, lang);
+    const botId = `b_${Date.now() + 1}`;
+    const botMsg: ChatMsg = {
+      id: botId,
+      role: 'bot',
+      text: result.answer,
+      blocked: result.blocked,
+      sources: result.sources,
     };
-    syncVoices();
-    synth.addEventListener?.('voiceschanged', syncVoices);
-    return () => {
-      synth.removeEventListener?.('voiceschanged', syncVoices);
-      speechRunIdRef.current += 1;
-      stopAllAudio();
-      recognitionRef.current?.stop();
-    };
-  }, []);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length]);
-
-  const stopSpeech = () => {
-    speechRunIdRef.current += 1;
-    stopAllAudio();
-    setSpeakingId(null);
+    setMessages((prev) => [...prev, userMsg, botMsg]);
+    setInput('');
+    if (autoReadAnswers && !result.blocked) {
+      void speakConversational(botId, result.answer, lang);
+    }
   };
 
-  const handleListenBot = (msg: ChatMessage) => {
-    if (speakingId === msg.id) {
-      stopSpeech();
-      return;
-    }
-
-    const lines = msg.text.split(/\n+/).filter(Boolean);
-    let clipKeys: string[] | undefined;
-    let clipKey: string | undefined;
-
-    if (msg.mode === 'scan' && msg.scanResult) {
-      const vClip = verdictToClipKey(msg.scanResult.verdict);
-      clipKeys = msg.scanResult.verdict === 'good' ? [vClip] : [vClip, 'steps'];
-    } else if (
-      msg.mode === 'sensitive' ||
-      msg.faqId === 'shared_otp' ||
-      msg.faqId === 'report_scam'
-    ) {
-      clipKeys = ['steps'];
-    } else if (msg.mode === 'welcome') {
-      clipKey = 'welcome';
-    } else if (msg.faqId) {
-      clipKey = `faq-${msg.faqId}`;
-    }
-
-    const runId = ++speechRunIdRef.current;
-
-    playLocalizedAudio({
-      lang: msg.lang,
-      clipKey,
-      clipKeys,
-      textChunks: lines,
-      voices,
-      onFallbackNotice: (note) => {
-        if (speechRunIdRef.current === runId) setStatusNote(note);
-      },
-      onStart: () => {
-        if (speechRunIdRef.current === runId) setSpeakingId(msg.id);
-      },
-      onEnd: () => {
-        if (speechRunIdRef.current === runId) setSpeakingId(null);
-      },
-      isCancelled: () => speechRunIdRef.current !== runId,
-    });
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    submitQuestion(input);
   };
 
-  const sendMessage = (textToSend: string, directFaqId?: FaqId) => {
-    const cleaned = textToSend.trim();
-    if (!cleaned) return;
-
-    stopSpeech();
-    setStatusNote(null);
-
-    const response = processChatTurn(cleaned, lang, directFaqId);
-    const userId = `me-${msgCounterRef.current++}`;
-    const botId = `bot-${msgCounterRef.current++}`;
-
-    // Never keep raw secret digits in React chat state/DOM when Sensitive-Data Guard fires
-    const safeUserDisplay = response.redactedUserText ?? cleaned;
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: userId,
-        role: 'me',
-        text: safeUserDisplay,
-        lang,
-      },
-      {
-        id: botId,
-        role: 'bot',
-        mode: response.mode,
-        text: response.text,
-        scanResult: response.scanResult,
-        faqId: response.faqId,
-        lang,
-      },
-    ]);
-    setDraft('');
-  };
-
-  const handleToggleMic = () => {
-    setStatusNote(null);
-    if (micActive && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setMicActive(false);
-      return;
-    }
-
-    const Ctor = getSpeechRecognitionCtor();
+  const handleMic = () => {
+    const Ctor = getSpeechRecCtor();
     if (!Ctor) {
-      setStatusNote(askCopy.micUnsupported);
+      setVoiceNote('Voice input is not supported in this browser. You can type below.');
       return;
     }
-
+    setVoiceNote(null);
+    const rec = new Ctor();
+    rec.lang = getSpeechLocale(lang);
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    setListening(true);
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
+      if (transcript) setInput(transcript);
+    };
+    rec.onerror = () => {
+      setVoiceNote('Could not capture voice. Please try typing your question.');
+      setListening(false);
+    };
+    rec.onend = () => setListening(false);
     try {
-      const rec = new Ctor();
-      rec.lang = getLangMeta(lang).speechLang;
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-
-      rec.onresult = (ev) => {
-        const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
-        if (transcript.trim()) {
-          setDraft((prev) =>
-            prev.trim() ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()
-          );
-        }
-      };
-      rec.onerror = (ev) => {
-        const errCode = ev.error ?? '';
-        if (errCode && errCode !== 'aborted') {
-          setStatusNote(askCopy.micError);
-        }
-        setMicActive(false);
-      };
-      rec.onend = () => {
-        setMicActive(false);
-      };
-
-      recognitionRef.current = rec;
-      setMicActive(true);
       rec.start();
     } catch {
-      setStatusNote(askCopy.micError);
-      setMicActive(false);
+      setListening(false);
     }
   };
 
-  const handleClearChat = () => {
-    stopSpeech();
-    setStatusNote(null);
-    setMessages([
-      {
-        id: `welcome-${msgCounterRef.current++}`,
-        role: 'bot',
-        mode: 'welcome',
-        text: askCopy.welcome,
-        lang,
-      },
-    ]);
-  };
-
-  const quickChips = QUICK_REPLIES[lang];
-  const langMeta = getLangMeta(lang);
-
   return (
-    <div id="panel-ask" role="tabpanel" aria-labelledby="tab-ask">
-      <section className="card chat-shell">
-        <div className="chat-header">
-          <div>
-            <h2 style={{ fontSize: '1.25rem' }}>{askCopy.title}</h2>
-            <p className="meta-line" style={{ margin: '4px 0 0' }}>
-              {askCopy.subtitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={handleClearChat}
-            disabled={messages.length <= 1}
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            <span>{askCopy.clearBtn}</span>
-          </button>
+    <div className="cv-stack" data-testid="tab-ask">
+      <div className="cv-page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h1 className="cv-page-title">{strings.nav.ask}</h1>
+          <p className="cv-page-sub">{tc.subtitle}</p>
         </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <label
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              fontSize: 13,
+              cursor: 'pointer',
+              padding: '6px 10px',
+              borderRadius: 10,
+              background: 'var(--surface-subtle)',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={autoReadAnswers}
+              onChange={onToggleAutoRead}
+              style={{ width: 15, height: 15, accentColor: 'var(--accent)' }}
+              data-testid="auto-read-toggle"
+            />
+            <Volume2 size={14} aria-hidden="true" />
+            <span>{strings.autoReadLabel}</span>
+          </label>
 
-        {/* Scrollable Message Thread */}
-        <div className="chat-messages" role="log" aria-live="polite" aria-label={askCopy.title}>
-          {messages.map((msg, idx) => {
-            const isLast = idx === messages.length - 1;
-            const VerdictIcon =
-              msg.scanResult?.verdict === 'bad'
-                ? ShieldAlert
-                : msg.scanResult?.verdict === 'warn'
-                  ? AlertTriangle
-                  : ShieldCheck;
+          <select
+            aria-label="Assistant language"
+            className="cv-select"
+            style={{ width: 'auto', minWidth: 120 }}
+            value={lang}
+            onChange={(e) => onChangeLang(e.target.value as CivicLang)}
+          >
+            {CIVIC_LANG_OPTIONS.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.nativeLabel}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
 
-            return (
-              <div key={msg.id} className="msg-group">
-                <div className={`msg ${msg.role} ${msg.mode === 'sensitive' ? 'sensitive' : ''}`}>
-                  <div className="msg-top">
-                    <span className="msg-sender">
-                      {msg.role === 'me' ? askCopy.youLabel : askCopy.botLabel}
+      <section className="cv-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ maxHeight: 380, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {messages.map((m) => (
+            <div
+              key={m.id}
+              style={{
+                alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
+                maxWidth: '88%',
+                padding: '11px 14px',
+                borderRadius: 14,
+                background: m.blocked
+                  ? 'var(--bad-soft)'
+                  : m.role === 'user'
+                    ? 'var(--accent)'
+                    : 'var(--surface-subtle)',
+                color: m.blocked
+                  ? 'var(--bad)'
+                  : m.role === 'user'
+                    ? 'var(--on-accent)'
+                    : 'var(--fg)',
+                fontSize: 14,
+                lineHeight: 1.5,
+              }}
+            >
+              <div>{m.text}</div>
+              {m.role === 'bot' && (
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+                  <ReadAloudButton id={m.id} text={m.text} lang={lang} compact />
+                  {m.sources && m.sources.length > 0 && (
+                    <span className="cv-meta" style={{ display: 'inline-flex', gap: 10, flexWrap: 'wrap' }}>
+                      {m.sources.map((src) => (
+                        <a
+                          key={src.url}
+                          href={src.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="cv-link"
+                        >
+                          {src.label} ↗
+                        </a>
+                      ))}
                     </span>
-
-                    {msg.role === 'bot' && (
-                      <button
-                        type="button"
-                        className="msg-listen-btn"
-                        onClick={() => handleListenBot(msg)}
-                        aria-pressed={speakingId === msg.id}
-                      >
-                        {speakingId === msg.id ? (
-                          <Square size={11} aria-hidden="true" />
-                        ) : (
-                          <Volume2 size={12} aria-hidden="true" />
-                        )}
-                        <span>{speakingId === msg.id ? t.scan.stopBtn : t.scan.listenBtn}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {msg.scanResult && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        flexWrap: 'wrap',
-                        marginBottom: 8,
-                      }}
-                    >
-                      <span className={`badge ${msg.scanResult.verdict}`}>
-                        <VerdictIcon size={12} aria-hidden="true" />
-                        <span>{t.scan.verdictLabels[msg.scanResult.verdict]}</span>
-                      </span>
-                      <span className="meta-line" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {msg.scanResult.riskScore} / 100
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="msg-body">{msg.text}</div>
-
-                  {msg.scanResult && msg.scanResult.linkReports.length > 0 && (
-                    <pre
-                      className={`link-report-box ${
-                        msg.scanResult.linkReports.some((l) => l.status === 'bad')
-                          ? 'bad'
-                          : msg.scanResult.linkReports.some((l) => l.status === 'warn')
-                            ? 'warn'
-                            : 'good'
-                      }`}
-                      style={{ marginTop: 10 }}
-                    >
-                      {msg.scanResult.linkReports
-                        .map((rep, rIdx) => {
-                          const lines = [
-                            `[${rIdx + 1}] ${rep.raw}`,
-                            `${t.scan.linkHostLabel}: ${rep.host} (${rep.riskScore}/100)`,
-                          ];
-                          if (rep.lookalikeTarget) {
-                            lines.push(`${t.scan.linkLookalikeLabel}: ${rep.lookalikeTarget}`);
-                          }
-                          return lines.join('\n');
-                        })
-                        .join('\n\n')}
-                    </pre>
                   )}
                 </div>
-
-                {/* Quick-reply suggestion chips below the latest bot reply */}
-                {isLast && msg.role === 'bot' && (
-                  <div className="quick-chips" role="group" aria-label="Quick safety questions">
-                    {quickChips.map((chip) => (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        className="quick-chip"
-                        onClick={() => sendMessage(chip.label, chip.id)}
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          <div ref={endRef} />
+              )}
+            </div>
+          ))}
         </div>
 
-        {statusNote && (
-          <div className="status-note warn" role="status" style={{ marginTop: 10 }}>
-            {statusNote}
-          </div>
-        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
+          {getQuickReplyChips(lang).map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              className="cv-chip"
+              onClick={() => submitQuestion(chip)}
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
 
-        {/* Prominent 3D Tilted Tap to Speak Voice Mic Tile */}
-        <TiltSurface className="mic-tilt-surface" maxTilt={5.5}>
+        {voiceNote && <div className="cv-meta">{voiceNote}</div>}
+
+        <form onSubmit={handleSubmit} style={{ display: 'flex', gap: 8 }}>
           <button
             type="button"
-            className={`btn tap-to-speak-btn ${micActive ? 'recording' : ''}`}
-            onClick={handleToggleMic}
-            aria-pressed={micActive}
+            className="cv-btn"
+            style={{ width: 44, padding: 0, flexShrink: 0 }}
+            onClick={handleMic}
+            aria-label="Speak question"
           >
-            {micActive ? <MicOff size={18} aria-hidden="true" /> : <Mic size={18} aria-hidden="true" />}
-            <span>{micActive ? askCopy.listening : askCopy.tapToSpeak}</span>
-            <span className="tap-to-speak-locale">{langMeta.speechLang}</span>
+            <Mic size={17} style={{ color: listening ? 'var(--bad)' : 'var(--accent)' }} />
           </button>
-        </TiltSurface>
-
-        {/* Composer */}
-        <form
-          className="chat-composer"
-          onSubmit={(e) => {
-            e.preventDefault();
-            sendMessage(draft);
-          }}
-        >
           <input
             type="text"
-            className="chat-input"
-            value={draft}
-            placeholder={askCopy.placeholder}
-            aria-label={askCopy.placeholder}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => setDraft(e.target.value)}
+            className="cv-input"
+            placeholder={tc.placeholder}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            data-testid="ask-input"
           />
-
           <button
             type="submit"
-            className="btn btn-primary"
-            disabled={!draft.trim()}
-            aria-label={askCopy.sendBtn}
+            className="cv-btn cv-btn-primary"
+            style={{ width: 44, padding: 0, flexShrink: 0 }}
+            aria-label="Send question"
+            data-testid="ask-send-btn"
           >
-            <Send size={15} aria-hidden="true" />
-            <span>{askCopy.sendBtn}</span>
+            <Send size={16} />
           </button>
         </form>
       </section>

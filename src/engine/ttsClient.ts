@@ -19,17 +19,20 @@ type IdListener = (id: string | null) => void;
 
 let activeTtsId: string | null = null;
 let loadingTtsId: string | null = null;
+let pausedTtsId: string | null = null;
 let activeAudio: HTMLAudioElement | null = null;
 let speechActiveId: string | null = null;
 let requestToken = 0;
 
 const activeListeners = new Set<IdListener>();
 const loadingListeners = new Set<IdListener>();
+const pausedListeners = new Set<IdListener>();
 let speechBridgeReady = false;
 
-const RUPEE_WORD: Record<LangCode, string> = {
+const RUPEE_WORD: Record<string, string> = {
   en: 'rupees ',
   hi: 'रुपये ',
+  or: 'ଟଙ୍କା ',
   kn: 'ರೂಪಾಯಿ ',
   te: 'రూపాయలు ',
   ta: 'ரூபாய் ',
@@ -40,9 +43,10 @@ const RUPEE_WORD: Record<LangCode, string> = {
   pa: 'ਰੁਪਏ ',
 };
 
-const OR_WORD: Record<LangCode, string> = {
+const OR_WORD: Record<string, string> = {
   en: ' or ',
   hi: ' या ',
+  or: ' କିମ୍ବା ',
   kn: ' ಅಥವಾ ',
   te: ' లేదా ',
   ta: ' அல்லது ',
@@ -63,11 +67,17 @@ function notifyLoading(id: string | null): void {
   loadingListeners.forEach((fn) => fn(id));
 }
 
+function notifyPaused(id: string | null): void {
+  pausedTtsId = id;
+  pausedListeners.forEach((fn) => fn(id));
+}
+
 function ensureSpeechBridge(): void {
   if (speechBridgeReady) return;
   speechBridgeReady = true;
   subscribeActiveSpeech((id) => {
     speechActiveId = id;
+    if (!id) notifyPaused(null);
     notifyActive();
   });
 }
@@ -89,11 +99,61 @@ export function subscribeLoadingAudio(listener: IdListener): () => void {
   };
 }
 
+export function subscribePausedAudio(listener: IdListener): () => void {
+  pausedListeners.add(listener);
+  listener(pausedTtsId);
+  return () => {
+    pausedListeners.delete(listener);
+  };
+}
+
+export function pauseConversational(): void {
+  const current = activeTtsId ?? speechActiveId;
+  if (!current) return;
+  if (activeAudio) {
+    try {
+      activeAudio.pause();
+      notifyPaused(current);
+    } catch {
+      // Ignore pause errors
+    }
+    return;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.pause();
+      notifyPaused(current);
+    } catch {
+      // Ignore pause errors
+    }
+  }
+}
+
+export function resumeConversational(): void {
+  if (activeAudio) {
+    try {
+      void activeAudio.play();
+      notifyPaused(null);
+    } catch {
+      // Ignore resume errors
+    }
+    return;
+  }
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.resume();
+      notifyPaused(null);
+    } catch {
+      // Ignore resume errors
+    }
+  }
+}
+
 /**
  * Lightly reformats UI copy into warm, natural spoken phrasing.
  * Removes URLs, markdown symbols, arrows, and awkward punctuation artifacts.
  */
-export function formatConversationalText(text: string, lang: LangCode): string {
+export function formatConversationalText(text: string, lang: LangCode | string): string {
   const rupee = RUPEE_WORD[lang] ?? 'rupees ';
   const orWord = OR_WORD[lang] ?? ' or ';
 
@@ -134,7 +194,7 @@ function setMemoryEntry(key: string, entry: TtsAudioEntry): void {
   }
 }
 
-async function computeCacheKey(lang: LangCode, text: string): Promise<string> {
+async function computeCacheKey(lang: string, text: string): Promise<string> {
   const input = `${lang}:${text}`;
   try {
     if (typeof crypto !== 'undefined' && crypto.subtle) {
@@ -161,13 +221,14 @@ export function stopConversational(): void {
     activeAudio = null;
   }
   activeTtsId = null;
+  notifyPaused(null);
   notifyLoading(null);
   stopSpeaking();
   notifyActive();
 }
 
 export type ConversationalSpeakResult =
-  | { status: 'started'; provider: 'sarvam' | 'browser' }
+  | { status: 'started'; provider: 'sarvam' | 'gemini' | 'browser' }
   | { status: 'cancelled' }
   | { status: 'no-voice' | 'unsupported' };
 
@@ -229,9 +290,9 @@ async function playBase64Audio(
   });
 }
 
-function runBrowserFallback(id: string, formattedText: string, lang: LangCode): ConversationalSpeakResult {
+function runBrowserFallback(id: string, formattedText: string, lang: LangCode | string): ConversationalSpeakResult {
   notifyLoading(null);
-  const outcome: SpeakOutcome = speakText(id, formattedText, lang);
+  const outcome: SpeakOutcome = speakText(id, formattedText, lang as LangCode);
   if (outcome === 'started') {
     return { status: 'started', provider: 'browser' };
   }
@@ -245,7 +306,7 @@ function runBrowserFallback(id: string, formattedText: string, lang: LangCode): 
 export async function speakConversational(
   id: string,
   text: string,
-  lang: LangCode
+  lang: LangCode | string
 ): Promise<ConversationalSpeakResult> {
   ensureSpeechBridge();
   stopConversational();
@@ -276,6 +337,7 @@ export async function speakConversational(
       }
     }
 
+    let entryProvider: 'sarvam' | 'gemini' = 'gemini';
     if (!entry) {
       const resp = await fetch('/api/tts', {
         method: 'POST',
@@ -289,6 +351,7 @@ export async function speakConversational(
         const data = (await resp.json()) as {
           audioBase64?: unknown;
           mimeType?: unknown;
+          provider?: unknown;
           fallback?: boolean;
         };
         if (
@@ -296,6 +359,7 @@ export async function speakConversational(
           typeof data.audioBase64 === 'string' &&
           data.audioBase64.length > 0
         ) {
+          entryProvider = data.provider === 'sarvam' ? 'sarvam' : 'gemini';
           entry = {
             audioBase64: data.audioBase64,
             mimeType: typeof data.mimeType === 'string' ? data.mimeType : 'audio/wav',
@@ -312,7 +376,7 @@ export async function speakConversational(
       const played = await playBase64Audio(id, entry, myToken);
       if (requestToken !== myToken) return { status: 'cancelled' };
       if (played) {
-        return { status: 'started', provider: 'sarvam' };
+        return { status: 'started', provider: entryProvider };
       }
     }
   } catch {

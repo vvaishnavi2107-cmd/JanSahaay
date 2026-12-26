@@ -23,17 +23,25 @@ export function SplashScreen({
 }: SplashScreenProps) {
   // Always play the intro sequence on every fresh load. Users can tap Skip anytime.
   const [stage, setStage] = useState<SplashStage>('opening');
+  const [coinMounted, setCoinMounted] = useState(true);
   const [unlocking, setUnlocking] = useState(false);
   const [unlockTarget, setUnlockTarget] = useState<'app' | 'lang' | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
+  const unmountTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const revealTimer = window.setTimeout(() => {
       setStage('reveal');
+      unmountTimerRef.current = window.setTimeout(() => {
+        setCoinMounted(false);
+      }, 420);
     }, OPENING_BEAT_MS);
 
     return () => {
       window.clearTimeout(revealTimer);
+      if (unmountTimerRef.current !== null) {
+        window.clearTimeout(unmountTimerRef.current);
+      }
       if (transitionTimerRef.current !== null) {
         window.clearTimeout(transitionTimerRef.current);
       }
@@ -89,23 +97,24 @@ export function SplashScreen({
         <div className="splash-vignette" />
       </div>
 
-      {/* Stage 1 (0.0s – 2.3s): Centered Spinning 3D Golden Coin over Full-Bleed Artwork */}
-      <div
-        className={`splash-opening-coin ${isRevealed ? 'is-hidden' : ''}`}
-        aria-hidden={isRevealed}
-        data-testid="splash-opening-coin"
-      >
-        <CoinLoader size="lg" label={copy.brand} />
-      </div>
+      {/* Stage 1 (loading only): Centered Spinning 3D Golden Coin — fades out and unmounts when ready */}
+      {coinMounted && (
+        <div
+          className={`splash-opening-coin ${isRevealed ? 'is-hidden' : ''}`}
+          aria-hidden={isRevealed}
+          data-testid="splash-opening-coin"
+        >
+          <CoinLoader size="lg" label={copy.brand} spinning={true} />
+        </div>
+      )}
 
-      {/* Stage 2 (2.3s+): Minimal Brand Lockup & Entry Actions over Dimmed Artwork */}
+      {/* Stage 2: Minimal Brand Lockup & Entry Actions (no coin above title) */}
       <div
         className={`splash-reveal ${isRevealed ? 'visible' : ''}`}
         aria-hidden={!isRevealed}
         data-testid="splash-reveal-card"
       >
         <div className="splash-brand-lockup">
-          <CoinLoader size="md" label={copy.brand} />
           <h1 className="splash-brand-wordmark">{copy.brand}</h1>
           <p className="splash-brand-tagline">{copy.tagline}</p>
         </div>

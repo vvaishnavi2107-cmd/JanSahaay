@@ -2,6 +2,7 @@ interface CoinLoaderProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
   label?: string;
   className?: string;
+  spinning?: boolean;
 }
 
 const SIZE_MAP: Record<NonNullable<CoinLoaderProps['size']>, number> = {
@@ -13,12 +14,13 @@ const SIZE_MAP: Record<NonNullable<CoinLoaderProps['size']>, number> = {
 
 /**
  * Pure CSS 3D floating and spinning translucent golden techno coin loader.
- * Zero external dependencies, GPU-composited rotateY + translateY.
+ * Spins when `spinning` is true (default for loading states); rests flat when false.
  */
 export function CoinLoader({
   size = 'md',
   label,
   className = '',
+  spinning = true,
 }: CoinLoaderProps) {
   const px = SIZE_MAP[size];
   const isCompact = size === 'xs' || size === 'sm';
@@ -26,9 +28,9 @@ export function CoinLoader({
   return (
     <span
       className={`coin-loader-wrap ${isCompact ? 'coin-loader-inline' : ''} ${className}`}
-      role="status"
-      aria-live="polite"
-      aria-label={label ?? 'Loading'}
+      role={spinning ? 'status' : undefined}
+      aria-live={spinning ? 'polite' : undefined}
+      aria-label={spinning ? (label ?? 'Loading') : label}
     >
       <span
         className="coin-loader-stage"
@@ -36,11 +38,18 @@ export function CoinLoader({
         aria-hidden="true"
       >
         <span
-          className="coin-spin-3d"
-          style={{
-            transformStyle: 'preserve-3d',
-            animation: 'coinSpin 3.6s linear infinite',
-          }}
+          className={spinning ? 'coin-spin-3d' : 'coin-static-3d'}
+          style={
+            spinning
+              ? {
+                  transformStyle: 'preserve-3d',
+                  animation: 'coinSpin 3.6s linear infinite',
+                }
+              : {
+                  transformStyle: 'preserve-3d',
+                  transform: 'rotateY(0deg) translateY(0px)',
+                }
+          }
         >
           {/* Front Translucent Frosted Gold Face */}
           <span className="coin-face coin-face-front">

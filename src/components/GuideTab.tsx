@@ -1,211 +1,143 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, PhoneCall, RotateCcw, Square, Volume2 } from 'lucide-react';
-import type { LangCode, Translation } from '../data/i18n';
-import { playLocalizedAudio, stopAllAudio } from '../engine/audio';
+import { useState } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { getCivicTabCopy } from '../data/civicTabCopy';
+import { getLocalizedScheme } from '../data/civicSchemeTranslations';
+import {
+  CIVIC_SCHEMES,
+  CPGRAMS_STEPS,
+  RTI_GUIDANCE,
+  SCHEME_BY_ID,
+  buildHelpDeskChecklist,
+  type CivicLang,
+  type CivicSchemeId,
+} from '../data/civicSchemes';
+import { ReadAloudButton } from './ReadAloudButton';
 
 interface GuideTabProps {
-  lang: LangCode;
-  t: Translation;
+  lang: CivicLang;
+  progress: Record<string, number[]>;
+  onToggleStep: (schemeId: CivicSchemeId, step: number) => void;
 }
 
-export function GuideTab({ lang, t }: GuideTabProps) {
-  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
-  const [speaking, setSpeaking] = useState(false);
-  const runIdRef = useRef(0);
-
-  useEffect(() => {
-    runIdRef.current += 1;
-    stopAllAudio();
-    setSpeaking(false);
-    return () => {
-      runIdRef.current += 1;
-      stopAllAudio();
-    };
-  }, [lang]);
-
-  const toggleStep = (index: number) => {
-    setCheckedSteps((prev) => ({
-      ...prev,
-      [index]: !prev[index],
-    }));
-  };
-
-  const handleListenSteps = () => {
-    if (speaking) {
-      runIdRef.current += 1;
-      stopAllAudio();
-      setSpeaking(false);
-      return;
-    }
-
-    const runId = ++runIdRef.current;
-    playLocalizedAudio({
-      lang,
-      clipKeys: ['steps'],
-      textChunks: [
-        t.guide.helplineLabel,
-        t.guide.helplineSub,
-        ...t.guide.steps.map((s) => `${s.title}. ${s.body}`),
-      ],
-      onStart: () => {
-        if (runIdRef.current === runId) setSpeaking(true);
-      },
-      onEnd: () => {
-        if (runIdRef.current === runId) setSpeaking(false);
-      },
-      isCancelled: () => runIdRef.current !== runId,
-    });
-  };
-
-  const completedCount = t.guide.steps.reduce(
-    (acc, _, idx) => acc + (checkedSteps[idx] ? 1 : 0),
-    0
-  );
+export function GuideTab({ lang, progress, onToggleStep }: GuideTabProps) {
+  const [schemeId, setSchemeId] = useState<CivicSchemeId>('ignoaps');
+  const tc = getCivicTabCopy(lang).guide;
+  const scheme = SCHEME_BY_ID[schemeId];
+  const steps = buildHelpDeskChecklist(scheme);
+  const doneSet = new Set(progress[schemeId] ?? []);
+  const pct = Math.round((doneSet.size / steps.length) * 100);
+  const guideAudioText = `${getLocalizedScheme(scheme, lang).name}. ${steps
+    .map((s) => `${s.step}. ${s.title}. ${s.detail}`)
+    .join(' ')}`;
 
   return (
-    <div id="panel-guide" role="tabpanel" aria-labelledby="tab-guide">
-      <section className="card">
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'space-between',
-            gap: 12,
-            flexWrap: 'wrap',
-          }}
-        >
+    <div className="cv-stack" data-testid="tab-guide">
+      <div className="cv-page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h1 className="cv-page-title">{tc.title}</h1>
+          <p className="cv-page-sub">{tc.subtitle}</p>
+        </div>
+        <ReadAloudButton id={`guide-${schemeId}`} text={guideAudioText} lang={lang} />
+      </div>
+
+      <section className="cv-card">
+        <div className="cv-grid-2" style={{ alignItems: 'end' }}>
           <div>
-            <h2>{t.guide.title}</h2>
-            <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 13, maxWidth: '60ch' }}>
-              {t.guide.intro}
-            </p>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={handleListenSteps}
-              aria-pressed={speaking}
+            <label htmlFor="guide-scheme" className="cv-label">{tc.chooseScheme}</label>
+            <select
+              id="guide-scheme"
+              className="cv-select"
+              value={schemeId}
+              onChange={(e) => setSchemeId(e.target.value as CivicSchemeId)}
             >
-              {speaking ? (
-                <Square size={13} aria-hidden="true" />
-              ) : (
-                <Volume2 size={14} aria-hidden="true" />
-              )}
-              <span>{speaking ? t.scan.stopBtn : t.scan.listenBtn}</span>
-            </button>
-            {completedCount > 0 && (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                onClick={() => setCheckedSteps({})}
-              >
-                <RotateCcw size={13} aria-hidden="true" />
-                <span>{t.guide.resetChecks}</span>
-              </button>
-            )}
+              {CIVIC_SCHEMES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.shortName} — {getLocalizedScheme(s, lang).name}
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
-
-        {/* Emergency Helpline Banner Box */}
-        <div
-          className="card-inner"
-          style={{
-            marginTop: 16,
-            borderColor: 'var(--accent)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 14,
-            flexWrap: 'wrap',
-          }}
-        >
-          <span className="step-num" style={{ background: 'var(--accent)', color: 'var(--on-accent)' }}>
-            <PhoneCall size={15} aria-hidden="true" />
-          </span>
           <div>
-            <div style={{ fontWeight: 500, fontSize: 14, color: 'var(--fg)' }}>
-              {t.guide.helplineLabel}
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
+              <span style={{ fontWeight: 600 }}>{tc.progress}</span>
+              <span className="tabular cv-meta">
+                {doneSet.size} / {steps.length} ({pct}%)
+              </span>
             </div>
-            <div className="meta-line" style={{ marginTop: 2 }}>
-              {t.guide.helplineSub}
+            <div className="cv-bar-track">
+              <div className="cv-bar-fill" style={{ width: `${pct}%` }} />
             </div>
           </div>
         </div>
+      </section>
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginTop: 18,
-            marginBottom: 10,
-          }}
-        >
-          <span className="section-label" style={{ marginBottom: 0 }}>
-            {completedCount} / {t.guide.steps.length} {t.guide.progressLabel}
-          </span>
-        </div>
-
-        <ol className="guide-list">
-          {t.guide.steps.map((step, idx) => {
-            const isChecked = Boolean(checkedSteps[idx]);
-            return (
-              <li key={idx}>
-                <div
-                  role="checkbox"
-                  tabIndex={0}
-                  aria-checked={isChecked}
-                  className={`guide-step ${isChecked ? 'checked' : ''}`}
-                  onClick={() => toggleStep(idx)}
-                  onKeyDown={(e) => {
-                    if (e.key === ' ' || e.key === 'Enter') {
-                      e.preventDefault();
-                      toggleStep(idx);
-                    }
-                  }}
-                >
-                  <span className="step-num" aria-hidden="true">
-                    {isChecked ? <Check size={15} /> : `0${idx + 1}`}
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 500, fontSize: 13.5, color: 'var(--fg)' }}>
-                      {step.title}
-                    </div>
-                    <p
-                      style={{
-                        margin: '4px 0 0',
-                        fontSize: 12.5,
-                        color: isChecked ? 'var(--fg)' : 'var(--muted)',
-                        lineHeight: 1.55,
-                      }}
-                    >
-                      {step.body}
-                    </p>
-                    {step.detail && (
-                      <div
-                        className="meta-line"
-                        style={{
-                          marginTop: 6,
-                          color: isChecked ? 'var(--good)' : 'var(--accent)',
-                        }}
-                      >
-                        {step.detail}
-                      </div>
-                    )}
+      <section className="cv-card" aria-label="11-step checklist">
+        {steps.map((s) => {
+          const checked = doneSet.has(s.step);
+          return (
+            <label
+              key={s.step}
+              className="cv-list-row"
+              style={{ cursor: 'pointer', alignItems: 'flex-start' }}
+            >
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flex: 1 }}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => onToggleStep(schemeId, s.step)}
+                  style={{ width: 18, height: 18, marginTop: 2, accentColor: 'var(--accent)', flexShrink: 0 }}
+                  data-testid={`guide-step-${s.step}`}
+                />
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14.5, textDecoration: checked ? 'line-through' : 'none', color: checked ? 'var(--muted)' : 'var(--fg)' }}>
+                    <span className="tabular">{s.step}.</span> {s.title}
                   </div>
+                  <div className="cv-meta" style={{ marginTop: 3 }}>{s.detail}</div>
+                  <div className="cv-meta" style={{ marginTop: 2 }}>{tc.whereLabel}: {s.where}</div>
                 </div>
-              </li>
-            );
-          })}
-        </ol>
+              </div>
+            </label>
+          );
+        })}
       </section>
 
-      <section className="card">
-        <h3>{t.guide.disclaimerTitle}</h3>
-        <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.6 }}>
-          {t.guide.disclaimerBody}
-        </p>
-      </section>
+      <div className="cv-grid-2">
+        <section className="cv-card">
+          <h2 className="cv-card-title">{tc.cpgramsTitle}</h2>
+          <ol style={{ margin: '10px 0 12px', paddingLeft: 18, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.55 }}>
+            {CPGRAMS_STEPS.map((line) => (
+              <li key={line} style={{ marginBottom: 6 }}>{line}</li>
+            ))}
+          </ol>
+          <a
+            href="https://pgportal.gov.in/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="cv-btn cv-btn-sm"
+          >
+            <span>{tc.openCpgrams}</span>
+            <ExternalLink size={13} aria-hidden="true" />
+          </a>
+        </section>
+
+        <section className="cv-card">
+          <h2 className="cv-card-title">{tc.rtiTitle}</h2>
+          <ul style={{ margin: '10px 0 12px', paddingLeft: 18, fontSize: 13.5, color: 'var(--muted)', lineHeight: 1.55 }}>
+            {RTI_GUIDANCE.map((line) => (
+              <li key={line} style={{ marginBottom: 6 }}>{line}</li>
+            ))}
+          </ul>
+          <a
+            href="https://rtionline.gov.in/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="cv-btn cv-btn-sm"
+          >
+            <span>{tc.openRti}</span>
+            <ExternalLink size={13} aria-hidden="true" />
+          </a>
+        </section>
+      </div>
     </div>
   );
 }

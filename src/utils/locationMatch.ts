@@ -193,3 +193,58 @@ export function markLocationGateDone(): void {
     // Ignore storage restrictions
   }
 }
+
+export type CivicDetectedLang = 'en' | 'hi' | 'or' | 'kn' | 'ta' | 'te' | 'mr' | 'bn';
+
+const CIVIC_SUPPORTED_LANGS: readonly CivicDetectedLang[] = [
+  'en',
+  'hi',
+  'or',
+  'kn',
+  'ta',
+  'te',
+  'mr',
+  'bn',
+];
+
+/**
+ * Civic-layer coordinate matcher that maps Odisha to Odia ('or') and keeps
+ * unsupported regional scripts (gu/ml/pa) gracefully mapped to 'en'.
+ */
+export function detectCivicLangFromCoords(
+  lat: number,
+  lng: number
+): { state: string; lang: CivicDetectedLang; matched: boolean } {
+  const res = matchLocationFromCoords(lat, lng);
+  if (res.state === 'Odisha') {
+    return { state: 'Odisha', lang: 'or', matched: true };
+  }
+  const mapped: CivicDetectedLang = (CIVIC_SUPPORTED_LANGS as readonly string[]).includes(res.lang)
+    ? (res.lang as CivicDetectedLang)
+    : 'en';
+  return { state: res.state, lang: mapped, matched: res.matched };
+}
+
+/**
+ * Reads browser locale preferences to suggest a matching regional language (non-blocking).
+ */
+export function detectPreferredCivicLangFromLocale(
+  locales?: readonly string[]
+): CivicDetectedLang | null {
+  const list =
+    locales ??
+    (typeof navigator !== 'undefined'
+      ? navigator.languages && navigator.languages.length > 0
+        ? navigator.languages
+        : [navigator.language]
+      : []);
+
+  for (const raw of list) {
+    if (!raw) continue;
+    const prefix = raw.toLowerCase().split(/[-_]/)[0];
+    if (prefix !== 'en' && (CIVIC_SUPPORTED_LANGS as readonly string[]).includes(prefix)) {
+      return prefix as CivicDetectedLang;
+    }
+  }
+  return null;
+}

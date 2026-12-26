@@ -110,8 +110,36 @@ export function clearRecoveryConfig(): void {
   }
 }
 
+export function clearLockHash(): void {
+  try {
+    window.localStorage.removeItem(LOCK_HASH_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function isValidLocalPin(pin: string): boolean {
+  return /^\d{4}$|^\d{6}$/.test(pin.trim());
+}
+
+export async function setPinAndRecovery(
+  pin: string,
+  questionId?: RecoveryQuestionId,
+  answer?: string
+): Promise<void> {
+  if (!isValidLocalPin(pin)) {
+    throw new Error('PIN must be 4 or 6 digits');
+  }
+  const pinHash = await sha256Hex(pin.trim());
+  storeLockHash(pinHash);
+  if (questionId && answer && normalizeRecoveryAnswer(answer).length > 0) {
+    const ansHash = await hashRecoveryAnswer(answer);
+    storeRecoveryConfig(questionId, ansHash);
+  }
+}
+
 export async function verifyAccessCode(code: string, expectedHash: string): Promise<boolean> {
-  if (!/^\d{6}$/.test(code.trim())) return false;
+  if (!isValidLocalPin(code)) return false;
   const candidate = await sha256Hex(code.trim());
   return candidate === expectedHash;
 }

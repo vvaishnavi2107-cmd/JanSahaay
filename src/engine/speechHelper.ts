@@ -58,14 +58,18 @@ export interface VoiceLike {
 
 const QUALITY_PATTERN = /(natural|neural|google|microsoft)/i;
 
+function getSpeechTagForAnyLang(lang: string): string {
+  if (lang === 'or') return 'or-IN';
+  return getLangMeta(lang as LangCode).speechLang;
+}
+
 /**
  * Pure, testable voice selector prioritizing natural/neural/Google/Microsoft voices
  * that match the requested regional language (exact locale first, then prefix).
  */
-export function pickBestVoice<T extends VoiceLike>(voices: T[], lang: LangCode): T | null {
+export function pickBestVoice<T extends VoiceLike>(voices: T[], lang: LangCode | string): T | null {
   if (!voices.length) return null;
-  const meta = getLangMeta(lang);
-  const exactTag = meta.speechLang.toLowerCase();
+  const exactTag = getSpeechTagForAnyLang(lang).toLowerCase();
   const prefix = lang.toLowerCase();
 
   const candidates = voices.filter((v) => {
@@ -97,7 +101,7 @@ export type SpeakOutcome = 'started' | 'no-voice' | 'unsupported';
 export function speakText(
   idOrText: string,
   textOrLang: string,
-  langOrOnStart?: LangCode | (() => void),
+  langOrOnStart?: LangCode | string | (() => void),
   maybeOnEnd?: () => void
 ): SpeakOutcome {
   // Support both new signature (id, text, lang) and legacy (text, lang, onStart, onEnd)
@@ -106,7 +110,7 @@ export function speakText(
 
   const speechId = isNewCall ? idOrText : 'legacy';
   const text = isNewCall ? textOrLang : idOrText;
-  const lang = (isNewCall ? langOrOnStart : textOrLang) as LangCode;
+  const lang = (isNewCall ? langOrOnStart : textOrLang) as string;
   const onStart = isNewCall ? undefined : (langOrOnStart as (() => void) | undefined);
   const onEnd = isNewCall ? undefined : maybeOnEnd;
 
@@ -130,8 +134,7 @@ export function speakText(
   }
 
   const utterance = new SpeechSynthesisUtterance(text);
-  const meta = getLangMeta(lang);
-  utterance.lang = bestVoice?.lang || meta.speechLang;
+  utterance.lang = bestVoice?.lang || getSpeechTagForAnyLang(lang);
   if (bestVoice) {
     utterance.voice = bestVoice;
   }

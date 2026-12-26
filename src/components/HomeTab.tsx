@@ -1,109 +1,175 @@
-import { useEffect, useRef } from 'react';
-import { ArrowRight, ScanSearch, ShieldQuestion } from 'lucide-react';
-import type { LangCode, Translation } from '../data/i18n';
-import { HOW_TO_USE_COPY } from '../data/howToUseCopy';
-import { SCAN_FLOW_COPY } from '../data/scanFlowCopy';
-import { HeroShield3D } from './HeroShield3D';
+import { AlertCircle, ArrowRight, ClipboardCheck } from 'lucide-react';
+import { getCivicStrings } from '../data/civicI18n';
+import { getCivicTabCopy } from '../data/civicTabCopy';
+import { SCHEME_BY_ID, type CivicLang } from '../data/civicSchemes';
+import {
+  isComplaintOverdue,
+  type SavedPaymentCheck,
+  type SentComplaintRecord,
+} from '../utils/civicStore';
+import type { CivicTabId } from './CivicNav';
+import { ReadAloudButton } from './ReadAloudButton';
 
 interface HomeTabProps {
-  theme: 'dark' | 'light';
-  lang: LangCode;
-  t: Translation;
-  onOpenScan: (page: 'check' | 'sandbox') => void;
+  lang: CivicLang;
+  complaints: SentComplaintRecord[];
+  savedChecks: SavedPaymentCheck[];
+  nameMismatchFlag: boolean;
+  onNavigate: (tab: CivicTabId) => void;
 }
 
 export function HomeTab({
-  theme,
   lang,
-  t,
-  onOpenScan,
+  complaints,
+  savedChecks,
+  nameMismatchFlag,
+  onNavigate,
 }: HomeTabProps) {
-  const heroRef = useRef<HTMLElement | null>(null);
-  const flow = SCAN_FLOW_COPY[lang];
-  const howTo = HOW_TO_USE_COPY[lang];
+  const s = getCivicStrings(lang);
+  const hx = getCivicTabCopy(lang).homeExtra;
+  const overdue = complaints.filter((c) => isComplaintOverdue(c));
 
-  // Subtle GPU-accelerated scroll parallax separating hero dot-grid, 3D shield, and text layers
-  useEffect(() => {
-    const heroEl = heroRef.current;
-    if (!heroEl) return;
-    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (motionQuery.matches) return;
-
-    let ticking = false;
-    const applyScroll = () => {
-      const y = Math.min(window.scrollY, 520);
-      heroEl.style.setProperty('--dots-shift', `${(y * 0.14).toFixed(1)}px`);
-      heroEl.style.setProperty('--shield-shift', `${(y * -0.09).toFixed(1)}px`);
-      heroEl.style.setProperty('--content-shift', `${(y * 0.04).toFixed(1)}px`);
-      ticking = false;
-    };
-
-    const onScroll = () => {
-      if (!ticking) {
-        ticking = true;
-        window.requestAnimationFrame(applyScroll);
-      }
-    };
-
-    applyScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  const readAloudText = [s.homeTitle, s.homeSubtitle, s.howToUseSub].join('. ');
 
   return (
-    <div id="panel-home" role="tabpanel" aria-labelledby="tab-home">
-      {/* Layered Dot-Grid Hero Section with Floating 3D Glass Shield Monolith */}
-      <section ref={heroRef} className="hero dots hero-3d">
-        <div className="hero-dots-layer" aria-hidden="true" />
-        <div className="hero-shield-layer" aria-hidden="true">
-          <HeroShield3D theme={theme} />
+    <div className="cv-stack" data-testid="tab-home">
+      <div className="cv-page-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div>
+          <h1 className="cv-page-title">{s.homeTitle}</h1>
+          <p className="cv-page-sub">{s.homeSubtitle}</p>
         </div>
-        <div className="hero-content">
-          <div className="hero-kicker">
-            <span>{t.heroKicker}</span>
-          </div>
-          <h1>{t.heroTitle}</h1>
-          <p className="hero-sub">{t.heroSub}</p>
-          <div className="hero-cta-row">
+        <ReadAloudButton id="home-overview" text={readAloudText} lang={lang} />
+      </div>
+
+      {overdue.length > 0 && (
+        <div className="cv-notice warn" role="alert" data-testid="overdue-alert">
+          <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+          <div style={{ flex: 1 }}>
+            <strong>
+              {overdue.length} {s.overdueHeading}
+            </strong>
+            <div style={{ marginTop: 4, fontSize: 13 }}>
+              {overdue
+                .slice(0, 2)
+                .map((c) => `${SCHEME_BY_ID[c.schemeId].shortName} (${c.office}) — promised ${c.promisedReplyDate}`)
+                .join(' · ')}
+            </div>
             <button
               type="button"
-              className="btn btn-primary"
-              onClick={() => onOpenScan('check')}
+              className="cv-btn cv-btn-sm"
+              style={{ marginTop: 10 }}
+              onClick={() => onNavigate('check')}
             >
-              <ScanSearch size={15} aria-hidden="true" />
-              <span>{flow.homeScanTitle}</span>
+              <span>{hx.reviewTracker}</span>
               <ArrowRight size={14} aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onOpenScan('sandbox')}
-            >
-              <ShieldQuestion size={15} aria-hidden="true" />
-              <span>{flow.homeSandboxTitle}</span>
-            </button>
           </div>
+        </div>
+      )}
+
+      {nameMismatchFlag && (
+        <div className="cv-notice info" role="status">
+          <ClipboardCheck size={18} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
+          <div style={{ flex: 1 }}>
+            {hx.mismatchNote}
+          </div>
+          <button
+            type="button"
+            className="cv-btn cv-btn-sm cv-btn-ghost"
+            onClick={() => onNavigate('names')}
+          >
+            {hx.viewBtn}
+          </button>
+        </div>
+      )}
+
+      {/* How to use section (replaces quick-launch features tile grid) */}
+      <section className="cv-card" aria-label={s.howToUseHeading} data-testid="how-to-use-section">
+        <div style={{ marginBottom: 14 }}>
+          <h2 className="cv-card-title">{s.howToUseHeading}</h2>
+          <p className="cv-card-sub">{s.howToUseSub}</p>
+        </div>
+
+        <div>
+          {s.howToSteps.map((st) => (
+            <div key={st.step} className="cv-list-row" style={{ alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flex: 1 }}>
+                <span
+                  className="tabular"
+                  style={{
+                    width: 26,
+                    height: 26,
+                    borderRadius: '999px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent)',
+                    flexShrink: 0,
+                    marginTop: 1,
+                  }}
+                >
+                  {st.step}
+                </span>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14.5 }}>{st.title}</div>
+                  <div className="cv-meta" style={{ marginTop: 3, lineHeight: 1.5 }}>{st.desc}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="cv-btn cv-btn-sm cv-btn-ghost"
+                onClick={() => onNavigate(st.tab)}
+                style={{ flexShrink: 0 }}
+              >
+                <span>{s.openBtn}</span>
+                <ArrowRight size={13} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
         </div>
       </section>
 
-      {/* Compact How to Use This Tool Section */}
-      <section className="card howto-card" aria-labelledby="howto-heading">
-        <span id="howto-heading" className="section-label" style={{ marginBottom: 12 }}>
-          {howTo.heading}
-        </span>
-        <ol className="howto-grid">
-          {howTo.steps.map((step) => (
-            <li key={step.num} className="howto-step">
-              <span className="howto-num" aria-hidden="true">
-                {step.num}
-              </span>
-              <div className="howto-copy">
-                <h3>{step.title}</h3>
-                <p>{step.body}</p>
+      <section className="cv-card" aria-label={s.recentChecksHeading}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+          <h2 className="cv-card-title">{s.recentChecksHeading}</h2>
+          <button
+            type="button"
+            className="cv-btn cv-btn-sm cv-btn-ghost"
+            onClick={() => onNavigate('check')}
+          >
+            {s.newCheckBtn}
+          </button>
+        </div>
+
+        {savedChecks.length === 0 ? (
+          <p className="cv-card-sub" style={{ margin: 0 }}>
+            {hx.emptyChecks}
+          </p>
+        ) : (
+          <div>
+            {savedChecks.slice(0, 4).map((item) => (
+              <div key={item.id} className="cv-list-row">
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14.5 }}>{item.schemeName}</div>
+                  <div className="cv-meta tabular" style={{ marginTop: 2 }}>
+                    {item.daysElapsed} days elapsed
+                    {item.missedCount > 0 ? ` · ${item.missedCount} missed` : ''}
+                    {item.shortfall > 0 ? ` · est. ₹${item.shortfall.toLocaleString('en-IN')}` : ''}
+                  </div>
+                  <div className="cv-meta" style={{ marginTop: 3 }}>
+                    Top cause: {item.topCause}
+                  </div>
+                </div>
+                <span className="cv-meta tabular" style={{ whiteSpace: 'nowrap' }}>
+                  {item.createdAt.slice(0, 10)}
+                </span>
               </div>
-            </li>
-          ))}
-        </ol>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
