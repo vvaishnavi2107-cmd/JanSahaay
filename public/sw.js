@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-benefits-offline-v13';
+const CACHE_NAME = 'my-benefits-offline-v14';
 const PRECACHE_URLS = ['/', '/index.html', '/splash-hands.png'];
 const DEV_PATH_PREFIXES = ['/@', '/src/', '/node_modules/'];
 const FRESH_PATHS = new Set(['/', '/index.html', '/splash-hands.png', '/manifest.json']);

@@ -7,6 +7,7 @@ import {
   type SavedPaymentCheck,
   type SentComplaintRecord,
 } from '../utils/civicStore';
+import { getVoiceScripts } from '../data/voiceScripts';
 import type { CivicTabId } from './CivicNav';
 import { ReadAloudButton } from './ReadAloudButton';
 
@@ -29,7 +30,7 @@ export function HomeTab({
   const hx = getCivicTabCopy(lang).homeExtra;
   const overdue = complaints.filter((c) => isComplaintOverdue(c));
 
-  const readAloudText = [s.homeTitle, s.homeSubtitle, s.howToUseSub].join('. ');
+  const readAloudText = getVoiceScripts(lang).homeOverview;
 
   return (
     <div className="cv-stack" data-testid="tab-home">

@@ -11,6 +11,7 @@ import {
   type EligibilityResult,
   type EligibilityStatus,
 } from '../engine/civicEligibility';
+import { getVoiceScripts } from '../data/voiceScripts';
 import { ProfileBuilderCard } from './ProfileBuilderCard';
 import { ReadAloudButton } from './ReadAloudButton';
 
@@ -205,12 +206,11 @@ export function CivicSchemesTab({
                 <ReadAloudButton
                   id={`scheme-${selected.scheme.id}`}
                   lang={lang}
-                  text={[
+                  text={getVoiceScripts(lang).schemeSummary(
                     selLoc.name,
                     strings.statusLabels[selected.status],
-                    selLoc.summary,
-                    selLoc.payoutLabel,
-                  ].join('. ')}
+                    selLoc.payoutLabel
+                  )}
                 />
               </div>
 

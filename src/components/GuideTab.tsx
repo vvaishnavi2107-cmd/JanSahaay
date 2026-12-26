@@ -14,6 +14,7 @@ import {
   type CivicLang,
   type CivicSchemeId,
 } from '../data/civicSchemes';
+import { getVoiceScripts } from '../data/voiceScripts';
 import { ReadAloudButton } from './ReadAloudButton';
 
 interface GuideTabProps {
@@ -31,9 +32,11 @@ export function GuideTab({ lang, progress, onToggleStep }: GuideTabProps) {
   const rtiGuidance = getLocalizedRtiGuidance(lang);
   const doneSet = new Set(progress[schemeId] ?? []);
   const pct = Math.round((doneSet.size / steps.length) * 100);
-  const guideAudioText = `${getLocalizedScheme(scheme, lang).name}. ${steps
-    .map((s) => `${s.step}. ${s.title}. ${s.detail}`)
-    .join(' ')}`;
+  const guideAudioText = getVoiceScripts(lang).guideSummary(
+    getLocalizedScheme(scheme, lang).name,
+    doneSet.size,
+    steps.length
+  );
 
   return (
     <div className="cv-stack" data-testid="tab-guide">

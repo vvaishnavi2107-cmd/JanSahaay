@@ -26,6 +26,7 @@ import {
   type SavedPaymentCheck,
   type SentComplaintRecord,
 } from '../utils/civicStore';
+import { getVoiceScripts } from '../data/voiceScripts';
 import { ReadAloudButton } from './ReadAloudButton';
 
 interface PaymentCheckTabProps {
@@ -335,7 +336,7 @@ export function PaymentCheckTab({
             <ReadAloudButton
               id={`paycheck-${schemeId}`}
               lang={uiLang}
-              text={pc.readAloudSummary(
+              text={getVoiceScripts(uiLang).paymentCheckSummary(
                 getLocalizedScheme(SCHEME_BY_ID[schemeId], uiLang).name,
                 diagnosis.daysElapsed,
                 diagnosis.missedCount,

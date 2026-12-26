@@ -60,7 +60,8 @@ interface TtsBody {
   lang?: unknown;
 }
 
-const MAX_TEXT_LENGTH = 1200;
+const MAX_TEXT_LENGTH = 1500;
+const SARVAM_CHUNK_LIMIT = 450;
 const SARVAM_TTS_ENDPOINT = 'https://api.sarvam.ai/text-to-speech';
 const FETCH_TIMEOUT_MS = 12000;
 
@@ -102,12 +103,97 @@ export function isSupportedTtsLang(value: string): value is SupportedTtsLang {
   return Object.prototype.hasOwnProperty.call(GEMINI_TTS_LANG_MAP, value);
 }
 
-async function synthesizeWithSarvam(
-  text: string,
-  lang: SupportedTtsLang,
+/**
+ * Splits long text cleanly at sentence boundaries (. । ? !) so TTS engines
+ * never truncate mid-sentence and chunks play sequentially with natural pauses.
+ */
+export function splitIntoSpeechChunks(text: string, maxLen: number = SARVAM_CHUNK_LIMIT): string[] {
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  if (cleaned.length <= maxLen) return [cleaned];
+
+  // Split preserving trailing sentence terminators (. । ? !)
+  const sentences = cleaned.match(/[^.।?!]+[.।?!]*/g) ?? [cleaned];
+  const chunks: string[] = [];
+  let current = '';
+
+  const pushOversized = (part: string) => {
+    const words = part.trim().split(/\s+/);
+    let buf = '';
+    for (const w of words) {
+      if (!w) continue;
+      if (w.length > maxLen) {
+        if (buf) {
+          chunks.push(buf);
+          buf = '';
+        }
+        for (let i = 0; i < w.length; i += maxLen) {
+          chunks.push(w.slice(i, i + maxLen));
+        }
+        continue;
+      }
+      const next = buf ? `${buf} ${w}` : w;
+      if (next.length > maxLen) {
+        chunks.push(buf);
+        buf = w;
+      } else {
+        buf = next;
+      }
+    }
+    if (buf) chunks.push(buf);
+  };
+
+  for (const rawSentence of sentences) {
+    const sentence = rawSentence.trim();
+    if (!sentence) continue;
+
+    if (sentence.length > maxLen) {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      // Try splitting on commas first before falling back to word boundaries
+      const clauses = sentence.match(/[^,;]+[,;]*/g) ?? [sentence];
+      for (const rawClause of clauses) {
+        const clause = rawClause.trim();
+        if (!clause) continue;
+        if (clause.length > maxLen) {
+          if (current) {
+            chunks.push(current);
+            current = '';
+          }
+          pushOversized(clause);
+        } else {
+          const next = current ? `${current} ${clause}` : clause;
+          if (next.length > maxLen) {
+            chunks.push(current);
+            current = clause;
+          } else {
+            current = next;
+          }
+        }
+      }
+      continue;
+    }
+
+    const candidate = current ? `${current} ${sentence}` : sentence;
+    if (candidate.length > maxLen) {
+      chunks.push(current);
+      current = sentence;
+    } else {
+      current = candidate;
+    }
+  }
+
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+async function synthesizeSarvamChunk(
+  chunk: string,
+  targetLang: string,
   apiKey: string
-): Promise<{ audioBase64: string; mimeType: string; lang: string } | null> {
-  const targetLang = SARVAM_LANG_MAP[lang];
+): Promise<string | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
@@ -119,11 +205,11 @@ async function synthesizeWithSarvam(
         'api-subscription-key': apiKey,
       },
       body: JSON.stringify({
-        inputs: [text],
+        inputs: [chunk],
         target_language_code: targetLang,
-        speaker: 'anushka',
+        speaker: 'meera',
         model: 'bulbul:v2',
-        pace: 0.96,
+        pace: 0.95,
         enable_preprocessing: true,
       }),
       signal: controller.signal,
@@ -137,13 +223,32 @@ async function synthesizeWithSarvam(
         ? payload.audios[0]
         : '';
 
-    if (!firstAudio) return null;
-    return { audioBase64: firstAudio, mimeType: 'audio/wav', lang: targetLang };
+    return firstAudio || null;
   } catch {
     return null;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+async function synthesizeWithSarvam(
+  text: string,
+  lang: SupportedTtsLang,
+  apiKey: string
+): Promise<{ audioChunks: string[]; mimeType: string; lang: string } | null> {
+  // Note: Sarvam Bulbul API expects 'od-IN' for Odia, whereas BCP-47 browsers/Gemini use 'or-IN'.
+  const targetLang = SARVAM_LANG_MAP[lang];
+  const chunks = splitIntoSpeechChunks(text, SARVAM_CHUNK_LIMIT);
+  if (chunks.length === 0) return null;
+
+  const audioChunks: string[] = [];
+  for (const chunk of chunks) {
+    const audio = await synthesizeSarvamChunk(chunk, targetLang, apiKey);
+    if (!audio) return null;
+    audioChunks.push(audio);
+  }
+
+  return { audioChunks, mimeType: 'audio/wav', lang: targetLang };
 }
 
 async function synthesizeWithGemini(
@@ -155,9 +260,10 @@ async function synthesizeWithGemini(
 
   const targetLang = GEMINI_TTS_LANG_MAP[lang];
   const langName = LANG_DISPLAY_NAME[lang];
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const interaction = await audioAi.interactions.create({
+    const createPromise = audioAi.interactions.create({
       model: 'gemini-3.8-flash-lite-tts',
       input: [
         {
@@ -183,6 +289,12 @@ async function synthesizeWithGemini(
       store: false,
     });
 
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('Gemini TTS timeout')), FETCH_TIMEOUT_MS);
+    });
+
+    const interaction = await Promise.race([createPromise, timeoutPromise]);
+
     const audio = interaction.output_audio;
     if (!audio?.data) return null;
 
@@ -194,6 +306,8 @@ async function synthesizeWithGemini(
   } catch (err) {
     console.error('[tts] Gemini TTS error:', err instanceof Error ? err.message : err);
     return null;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
 }
 
@@ -230,9 +344,10 @@ export default async function handler(req: ApiRequestLike, res: ApiResponseLike)
   const sarvamKey = (process.env.SARVAM_API_KEY ?? '').trim();
   if (sarvamKey) {
     const sarvamAudio = await synthesizeWithSarvam(safeText, rawLang, sarvamKey);
-    if (sarvamAudio) {
+    if (sarvamAudio && sarvamAudio.audioChunks.length > 0) {
       return res.status(200).json({
-        audioBase64: sarvamAudio.audioBase64,
+        audioBase64: sarvamAudio.audioChunks[0],
+        audioChunks: sarvamAudio.audioChunks,
         mimeType: sarvamAudio.mimeType,
         provider: 'sarvam',
         lang: sarvamAudio.lang,
@@ -245,6 +360,7 @@ export default async function handler(req: ApiRequestLike, res: ApiResponseLike)
   if (geminiAudio) {
     return res.status(200).json({
       audioBase64: geminiAudio.audioBase64,
+      audioChunks: [geminiAudio.audioBase64],
       mimeType: geminiAudio.mimeType,
       provider: 'gemini',
       lang: geminiAudio.lang,

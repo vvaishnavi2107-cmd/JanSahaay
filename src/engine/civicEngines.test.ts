@@ -24,10 +24,14 @@ import {
 } from '../data/guideI18n';
 import { getAccountExtraCopy } from '../data/accountI18n';
 import { getEmailAuthCopy } from '../data/emailAuthI18n';
+import { getVoiceScripts, VOICE_SCRIPTS } from '../data/voiceScripts';
+import { pickBestVoice, splitSpeechTextChunks } from './speechHelper';
+import { formatConversationalText } from './ttsClient';
 import {
   GEMINI_TTS_LANG_MAP,
   SARVAM_LANG_MAP,
   isSupportedTtsLang,
+  splitIntoSpeechChunks,
 } from '../../api/tts';
 
 test('All 15 merged schemes exist (preserving all 10 from schemes.json + all 6 demo schemes) with 11-step guides', () => {
@@ -427,5 +431,83 @@ test('Help Desk Guide 11 steps, CPGRAMS, RTI, Account, and Email auth copy local
     assert.notEqual(ec.signInBtn, getEmailAuthCopy('en').signInBtn);
     assert.notEqual(ec.createAccountBtn, getEmailAuthCopy('en').createAccountBtn);
     assert.notEqual(ec.forgotPasswordLink, getEmailAuthCopy('en').forgotPasswordLink);
+  }
+});
+
+test('splitIntoSpeechChunks and splitSpeechTextChunks break cleanly at . । ? ! boundaries', () => {
+  const mixed =
+    'पहली बात यह है कि आपका आवेदन स्वीकार हो गया है। दूसरी बात, कृपया बैंक में आधार सीडिंग जांच लें? ' +
+    'यदि फिर भी पैसा नहीं आता है तो आप लिखित शिकायत दर्ज करा सकते हैं! ' +
+    'You can also visit your Block office for help. Bring your passbook and receipt copy.';
+  const serverChunks = splitIntoSpeechChunks(mixed, 90);
+  assert.ok(serverChunks.length >= 3);
+  for (const chunk of serverChunks) {
+    assert.ok(chunk.length <= 90, `Chunk exceeded 90 chars: ${chunk.length}`);
+    assert.ok(chunk.length > 0);
+  }
+  assert.ok(serverChunks.join(' ').includes('पहली बात'));
+  assert.ok(serverChunks.join(' ').includes('receipt copy.'));
+
+  const clientChunks = splitSpeechTextChunks(mixed, 100);
+  assert.ok(clientChunks.length >= 3);
+  for (const chunk of clientChunks) {
+    assert.ok(chunk.length <= 100);
+  }
+});
+
+test('formatConversationalText strips symbols/markdown and replaces URLs with localized portal phrase', () => {
+  const en = formatConversationalText(
+    '*Check* status at https://pmkisan.gov.in • or pmkisan.gov.in — ₹2,000 (100%) by 2026-04-12',
+    'en'
+  );
+  assert.ok(!en.includes('https://'));
+  assert.ok(!en.includes('pmkisan.gov.in'));
+  assert.ok(!en.includes('*'));
+  assert.ok(!en.includes('•'));
+  assert.ok(!en.includes('—'));
+  assert.ok(en.includes('the official portal'));
+  assert.ok(en.includes('rupees 2,000'));
+  assert.ok(en.includes('100 percent'));
+  assert.ok(en.includes('12 April 2026'));
+
+  const kn = formatConversationalText('Status: https://pmkisan.gov.in — ₹2,000 • 85%', 'kn');
+  assert.ok(!kn.includes('https://'));
+  assert.ok(kn.includes('ಅಧಿಕೃತ ಪೋರ್ಟಲ್'));
+  assert.ok(kn.includes('ರೂಪಾಯಿ 2,000'));
+  assert.ok(kn.includes('ಶೇಕಡಾ'));
+});
+
+test('pickBestVoice prefers matching natural/Google/Microsoft female voices', () => {
+  const voices = [
+    { name: 'Generic Male Voice', lang: 'en-US', localService: true },
+    { name: 'Indian Hindi Male', lang: 'hi-IN', localService: true },
+    { name: 'Google हिन्दी', lang: 'hi-IN', localService: false },
+    { name: 'Microsoft Swara Online (Natural) - Hindi (India)', lang: 'hi-IN', localService: false },
+    { name: 'Google ಕನ್ನಡ', lang: 'kn-IN', localService: false },
+  ];
+  assert.equal(
+    pickBestVoice(voices, 'hi')?.name,
+    'Microsoft Swara Online (Natural) - Hindi (India)'
+  );
+  assert.equal(pickBestVoice(voices, 'kn')?.name, 'Google ಕನ್ನಡ');
+  assert.equal(pickBestVoice(voices, 'or'), null);
+});
+
+test('voiceScripts covers all 8 languages with warm conversational phrasing', () => {
+  for (const code of CIVIC_LANG_CODES) {
+    assert.ok(code in VOICE_SCRIPTS, `Missing voice script pack for ${code}`);
+    const vs = getVoiceScripts(code);
+    assert.ok(vs.portalPhrase.length > 0);
+    assert.ok(vs.homeOverview.length > 40);
+    assert.ok(!vs.homeOverview.includes('http'));
+    const scheme = vs.schemeSummary('PM-KISAN', 'qualify', '₹6,000');
+    const pay = vs.paymentCheckSummary('PM-KISAN', 45, 1, 'DBT', 'Visit bank');
+    const guide = vs.guideSummary('PM-KISAN', 2, 11);
+    const scam = vs.scamSummary('high', 90, 'Do not click.', 'Fake link');
+    assert.ok(scheme.length > 20 && pay.length > 20 && guide.length > 20 && scam.length > 20);
+    if (code !== 'en') {
+      assert.notEqual(vs.homeOverview, VOICE_SCRIPTS.en.homeOverview);
+      assert.notEqual(vs.portalPhrase, VOICE_SCRIPTS.en.portalPhrase);
+    }
   }
 });

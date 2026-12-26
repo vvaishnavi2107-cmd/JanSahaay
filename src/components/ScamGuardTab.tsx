@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, ExternalLink, ShieldAlert } from 'lucide-rea
 import { getCivicTabCopy } from '../data/civicTabCopy';
 import type { CivicLang } from '../data/civicSchemes';
 import { analyzeScamMessage, type ScamAnalysisResult } from '../engine/scamGuardNb';
+import { getVoiceScripts } from '../data/voiceScripts';
 import { ReadAloudButton } from './ReadAloudButton';
 
 const EXAMPLES = [
@@ -100,7 +101,12 @@ export function ScamGuardTab({ lang = 'en' }: ScamGuardTabProps) {
             <ReadAloudButton
               id="scam-result"
               lang={lang}
-              text={`${result.level} risk. Score ${result.score} out of 100. ${result.advice} ${result.reasons.join('. ')}`}
+              text={getVoiceScripts(lang).scamSummary(
+                result.level,
+                result.score,
+                result.advice,
+                result.reasons[0]
+              )}
             />
           </div>
 
